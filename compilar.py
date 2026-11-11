@@ -10,6 +10,12 @@ Uso (con el venv del proyecto, build_env; lo crea build_env.bat):
 Opciones:
     --consola       con ventana de consola (para diagnosticar errores)
     --sin-prueba    no ejecuta la autoprueba al terminar
+    --sin-firma     no firma el .exe
+
+Firma digital: si en tu PC hay una herramienta de firma de Inno Setup (Tools → Configure Sign Tools...),
+el .exe se firma con ella al compilar, antes de la autoprueba. Se usa la que nombra «SignTool=» en
+Instalador\\innoF.iss, o la de la variable de entorno UTILIDADES_FIRMA. Aquí no se guarda ningún
+certificado ni contraseña: se lee la configuración de Inno Setup de tu usuario. Sin ella, no se firma.
 
 Resultado:
     dist\\pyinstaller\\UtilidadesArchivos\\UtilidadesArchivos.exe   (--onefile: dist\\pyinstaller\\UtilidadesArchivos.exe)
@@ -250,6 +256,61 @@ def compilar_pyinstaller() -> Path:
     return exe
 
 
+# ─── Firma digital ──────────────────────────────────────────────────────────
+
+INNO = RAIZ / "Instalador" / "innoF.iss"        # no va en el repositorio: solo existe en la PC de quien publica
+
+
+def herramienta_de_firma() -> tuple[str, str] | None:
+    """
+    (nombre, comando) de la herramienta de firma de Inno Setup con la que también se firma el instalador:
+    la de «SignTool=» en Instalador\\innoF.iss, o la de la variable UTILIDADES_FIRMA. None si no hay.
+    """
+    nombre = os.environ.get("UTILIDADES_FIRMA")
+    if not nombre and INNO.is_file():
+        m = re.search(r"(?im)^[ \t]*SignTool[ \t]*=[ \t]*(\S+)", INNO.read_text(encoding="utf-8", errors="replace"))
+        nombre = m.group(1) if m else None
+    if not nombre or os.name != "nt":
+        return None
+    import winreg
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Jordan Russell\Inno Setup\SignTools") as clave:
+            for i in range(winreg.QueryInfoKey(clave)[1]):
+                definicion = str(winreg.EnumValue(clave, i)[1])     # «nombre=comando»
+                n, _, comando = definicion.partition("=")
+                if n.strip().lower() == nombre.lower() and comando.strip():
+                    return n.strip(), comando.strip()
+    except OSError:
+        pass
+    return None
+
+
+def comando_de_firma(comando: str, archivo: Path) -> str:
+    """El comando de Inno Setup con sus marcas resueltas: $q = comillas, $f = el archivo, $p = parámetros, $$ = $."""
+    return (comando.replace("$$", "\0").replace("$q", '"').replace("$f", f'"{archivo}"').replace("$p", "")
+            .replace("\0", "$"))
+
+
+def firmar(exe: Path):
+    """Firma el .exe con la misma herramienta que firma el instalador (si la hay)."""
+    if "--sin-firma" in sys.argv:
+        print("Firma: omitida (--sin-firma).")
+        return
+    herramienta = herramienta_de_firma()
+    if herramienta is None:
+        print("Firma: no hay herramienta de firma de Inno Setup en esta PC; el .exe queda sin firmar.")
+        return
+    nombre, comando = herramienta
+    print(f"\nFirmando {exe.name} con «{nombre}»...")
+    try:
+        r = subprocess.run(comando_de_firma(comando, exe), timeout=300)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        sys.exit(f"La firma falló: {e}. Para compilar sin firmar: python compilar.py --sin-firma")
+    if r.returncode != 0:
+        sys.exit(f"La firma falló (código {r.returncode}). Para compilar sin firmar: python compilar.py --sin-firma")
+    print("Firmado.")
+
+
 # ─── Autoprueba ─────────────────────────────────────────────────────────────
 
 def autoprueba(exe: Path, intento: int = 1) -> bool:
@@ -294,6 +355,7 @@ def main():
     preparar_icono()
     escribir_avisos_de_terceros()
     exe = compilar_pyinstaller()
+    firmar(exe)
     if "--sin-prueba" not in sys.argv and not autoprueba(exe):
         sys.exit(1)
 

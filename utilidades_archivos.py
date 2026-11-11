@@ -90,7 +90,7 @@ from PyQt6.QtWidgets import (QAbstractItemView, QAbstractScrollArea, QApplicatio
 APP_NOMBRE = "Utilidades de archivos"
 APP_ID = "UtilidadesArchivos"            # nombre del .exe y de su carpeta de datos
 APP_EDITOR = "DEUS MACHINA"              # carpeta del editor en %LOCALAPPDATA%: los datos van en <editor>\<APP_ID>
-APP_VERSION = "1.3.1"
+APP_VERSION = "1.3.2"
 APP_AUTOR = "DoMiNaTh0R"
 APP_AUTOR_NOMBRE = "Kevin González"
 APP_ANIO = "2026"
@@ -913,6 +913,17 @@ def entorno_powershell() -> dict | None:
 
 
 FLAGS_SIN_VENTANA = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+
+def variable_de_prueba(nombre: str) -> str | None:
+    """
+    Las variables de entorno que cambian winget o GitHub por unos simulados (UTILIDADES_WINGET_PRUEBA,
+    UTILIDADES_RELEASE_URL) solo valen en la autoprueba o desde el código fuente. En la app instalada se
+    ignoran: cualquier programa podría ponerlas para que «actualizar» abriera un instalador suyo.
+    """
+    if "--autoprueba" in sys.argv or forma_de_ejecucion() == "Código fuente":
+        return os.environ.get(nombre) or None
+    return None
 
 
 class Cancelado(Exception):
@@ -2519,6 +2530,53 @@ def limpiar_ruta_robocopy(r: str) -> str:
     return r
 
 
+ROBOCOPY = str(Path(os.environ.get("SystemRoot") or r"C:\Windows") / "System32" / "robocopy.exe")
+# La raíz de una unidad (E:\) tiene los atributos «oculto» y «sistema», y guarda la papelera y los puntos
+# de restauración: nada de eso debe llegar a la carpeta donde copias la unidad
+ATRIBUTO_OCULTO, ATRIBUTO_SISTEMA = 0x2, 0x4
+CARPETAS_DE_RAIZ = ("System Volume Information", "$RECYCLE.BIN")
+
+
+def es_raiz_de_unidad(ruta: str) -> bool:
+    """E:\\, \\\\servidor\\recurso o una carpeta donde está montado un volumen."""
+    try:
+        return os.path.ismount(ruta)
+    except (OSError, ValueError):
+        return False
+
+
+def atributos_windows(ruta) -> int | None:
+    """Atributos del archivo o carpeta (GetFileAttributes); None si no existe o no es Windows."""
+    if not ES_WINDOWS:
+        return None
+    try:
+        import ctypes
+        ctypes.windll.kernel32.GetFileAttributesW.restype = ctypes.c_uint32
+        a = ctypes.windll.kernel32.GetFileAttributesW(str(ruta))
+        return None if a == 0xFFFFFFFF else int(a)
+    except Exception:
+        return None
+
+
+def quitar_oculto_heredado(ruta, antes: int | None) -> bool:
+    """
+    Al copiar la raíz de una unidad, robocopy le pone a la carpeta de destino los atributos de esa raíz
+    (oculto + sistema) y la carpeta «desaparece» del Explorador. Se le quitan los que no tenía antes de la
+    copia (`antes`; None = no existía). True si quitó alguno.
+    """
+    ahora = atributos_windows(ruta)
+    if ahora is None:
+        return False
+    heredados = ahora & (ATRIBUTO_OCULTO | ATRIBUTO_SISTEMA) & ~(antes or 0)
+    if not heredados:
+        return False
+    try:
+        import ctypes
+        return bool(ctypes.windll.kernel32.SetFileAttributesW(str(ruta), ahora & ~heredados))
+    except Exception:
+        return False
+
+
 def es_ruta_relativa_omitida(carpeta: str) -> bool:
     """«z OLD\\V2.1 FINAL\\tools»: una ruta dentro del origen (no un nombre suelto ni una ruta completa)."""
     c = carpeta.strip().strip("\\/")
@@ -3032,6 +3090,7 @@ class PaginaCopiar(Pagina):
         self._contador: ContadorEscrituras | None = None
         self._bytes_salida = 0          # lo que robocopy escribió en su salida (no son datos copiados)
         self._multihilo = False
+        self._destino_vigilado: tuple[str, int | None] | None = None
 
         for sig in (self.origen.cambiado, self.destino.cambiado, self.chk_carpeta.toggled,
                     self.lista_carpetas.cambiado, self.lista_archivos.cambiado,
@@ -3300,7 +3359,24 @@ class PaginaCopiar(Pagina):
             if ruta != c.strip() and not Path(ruta).is_dir():
                 self.consola.agregar(f"⚠ «{c}» no existe dentro del origen, así que no omite nada (la ruta es a "
                                      "partir de la carpeta de origen).", "aviso")
+        # Origen DENTRO del destino con /MIR o /PURGE: robocopy ve la carpeta de origen como algo que «sobra»
+        # en el destino y la borra junto con todo lo demás (comprobado con /L). Rutas reales, por si hay enlaces.
+        borra = self._opcion_borrado()
+        if borra and (esta_dentro(origen, destino)
+                      or esta_dentro(os.path.realpath(origen), os.path.realpath(destino))):
+            self.error(f"El origen está DENTRO del destino y {borra} borra del destino todo lo que no esté en el "
+                       f"origen: borraría el propio origen («{origen}») y lo demás que hay en «{destino}». Elige otra "
+                       f"carpeta de destino o quita {borra}.")
+            return
         extra_xd = []
+        if es_raiz_de_unidad(origen):
+            # La papelera y los puntos de restauración de la unidad no son tuyos: copiarlos da errores de acceso
+            del_sistema = [ntpath.join(limpiar_ruta_robocopy(origen), n) for n in CARPETAS_DE_RAIZ
+                           if os.path.isdir(os.path.join(origen, n))]
+            if del_sistema:
+                extra_xd += del_sistema
+                self.consola.agregar("El origen es una unidad completa: no se copian sus carpetas del sistema ("
+                                     + ", ".join(CARPETAS_DE_RAIZ) + ").", "suave")
         if esta_dentro(destino, origen):
             r = QMessageBox.question(
                 self, APP_NOMBRE,
@@ -3349,11 +3425,16 @@ class PaginaCopiar(Pagina):
         self.proceso.readyReadStandardOutput.connect(self._leer)
         self.proceso.finished.connect(self._terminado)
         self.proceso.errorOccurred.connect(self._error_proceso)
-        self.proceso.start("robocopy", args)
+        # Con su ruta completa: por nombre, Windows lo buscaría también en la carpeta actual y en el PATH
+        self.proceso.start(ROBOCOPY if os.path.isfile(ROBOCOPY) else "robocopy", args)
 
     def _arrancar_copia(self):
         self._fase = "copia"
         simular = self.chk_simular.isChecked()
+        # Copiar una unidad completa deja oculta la carpeta de destino: se anota cómo estaba para arreglarla
+        self._destino_vigilado = None
+        if not simular and es_raiz_de_unidad(self._args_copia[0]):
+            self._destino_vigilado = (self._args_copia[1], atributos_windows(self._args_copia[1]))
         if self._con_progreso():
             extras = [a.upper() for a in self._extra_args()]
             self._progreso = ProgresoRobocopy(sin_cabecera="/NJH" in extras)
@@ -3646,6 +3727,10 @@ class PaginaCopiar(Pagina):
         if self._contador is not None:
             self._contador.cerrar()
             self._contador = None
+        vigilado, self._destino_vigilado = self._destino_vigilado, None
+        if vigilado and quitar_oculto_heredado(*vigilado):      # también si se canceló a medias
+            self.consola.agregar(f"La carpeta de destino («{vigilado[0]}») había quedado oculta: robocopy le copia "
+                                 "los atributos de la raíz de la unidad. Ya se ve otra vez.", "ok")
         self._cerrar_registro()
         self._fase = None
         self.set_ocupado(False)
@@ -3674,6 +3759,8 @@ class PaginaCopiar(Pagina):
 # ═════════════════════════════════════════════════════════════════════════════
 
 SIN_EXT = "(sin extensión)"
+# Nombres de dispositivos de Windows: no sirven como nombre de carpeta (según la versión, todos o solo «nul»)
+RE_NOMBRE_RESERVADO = re.compile(r"(?i)con|prn|aux|nul|com[1-9]|lpt[1-9]")
 
 
 def tarea_escanear(t: Tarea, origen: str, destino: str) -> dict:
@@ -3713,7 +3800,10 @@ def tarea_organizar(t: Tarea, por_ext: dict, exts: list[str], destino: str,
         try:
             if not origen.exists():
                 raise FileNotFoundError("ya no existe")
-            carpeta = base / (ext.lstrip(".") or "sin_extension") if subcarpetas else base
+            nombre = ext.lstrip(".") or "sin_extension"
+            if RE_NOMBRE_RESERVADO.fullmatch(nombre):       # «nul», «con»…: Windows no deja crear esa carpeta
+                nombre += "_"
+            carpeta = base / nombre if subcarpetas else base
             carpeta.mkdir(parents=True, exist_ok=True)
             destino_archivo = ruta_libre(carpeta / origen.name)
             if mover:
@@ -4767,6 +4857,26 @@ def ps_texto(valor) -> str:
     return "'" + str(valor).replace("'", "''") + "'"
 
 
+def carpeta_alias_winget() -> Path:
+    """Donde Windows deja el «winget.exe» de App Installer para tu usuario (un alias de ejecución)."""
+    return carpeta_local() / "Microsoft" / "WindowsApps"
+
+
+def ruta_winget() -> tuple[str | None, str | None]:
+    """
+    (el winget que se va a ejecutar, otro «winget» que va antes en el PATH y se ignora). Se usa el alias de
+    App Installer por su ruta completa: buscarlo por nombre ejecutaría el primero del PATH, que puede ser de
+    una carpeta donde cualquier programa escribe, mientras la comprobación «es el original» revisaba otro.
+    Sin el alias (desactivado, u otra cuenta) queda el del PATH, que evaluar_seguridad solo acepta si está
+    en la carpeta de App Installer.
+    """
+    en_path = shutil.which("winget")
+    alias = carpeta_alias_winget() / "winget.exe"
+    if os.path.lexists(alias):
+        return str(alias), (en_path if en_path and norm(en_path) != norm(alias) else None)
+    return en_path, None
+
+
 def script_firma_archivo(ruta: str, internos: list[str] | None = None, firma_msix: str | None = None) -> str:
     """
     Firma digital y SHA256 de un archivo descargado (Get-AuthenticodeSignature y Get-FileHash).
@@ -5815,6 +5925,11 @@ def evaluar_seguridad(datos: dict) -> dict:
             motivos.append("el editor no es Microsoft")
         if appx.get("Firma") != "Valid" or microsoft not in (appx.get("Firmante") or ""):
             motivos.append(f"firma de winget.exe: {appx.get('Firma')}")
+        # El que se ejecuta tiene que ser ese mismo: el alias de App Installer o el .exe de su paquete
+        usado = str(datos.get("Winget") or "")
+        suyas = [str(carpeta_alias_winget()), os.path.dirname(str(appx.get("Exe") or ""))]
+        if usado and not any(dentro_de_carpeta(usado, c) for c in suyas if c):
+            motivos.append(f"el winget que se ejecutaría no es el de App Installer: {usado}")
     seg["genuino"] = not motivos
     if seg["genuino"]:
         c.append(("ok", f"winget {seg['version']} es el original: App Installer {appx.get('Version')} "
@@ -5824,6 +5939,9 @@ def evaluar_seguridad(datos: dict) -> dict:
                            + "; ".join(motivos) + "). No se actualizará nada."))
     if seg["prueba"]:
         c.append(("aviso", f"MODO PRUEBA: se está usando un winget simulado ({seg['winget']})."))
+    if datos.get("OtroWinget"):
+        c.append(("aviso", f"En tu PATH hay otro «winget» antes que el de Microsoft ({datos['OtroWinget']}): la app "
+                           "no lo usa, pero una terminal sí lo ejecutaría. Revisa de dónde salió."))
 
     # 2. Opciones de administrador de winget
     ajustes = {}
@@ -6065,6 +6183,7 @@ class ProcesoExterno(QObject):
         self._popen: subprocess.Popen | None = None
         self._hilo: threading.Thread | None = None
         self._matar_al_arrancar = False
+        self._candado = threading.Lock()
         self._linea_hilo.connect(self._recibir_linea)
         self._avance_hilo.connect(self._recibir_avance)
         self._fin_hilo.connect(self._recibir_fin)
@@ -6089,8 +6208,10 @@ class ProcesoExterno(QObject):
         except OSError:
             self._fin_hilo.emit(corrida, 0xFFFFFFFF, False)
             return
-        self._popen = proc
-        if self._matar_al_arrancar:             # se canceló mientras arrancaba
+        with self._candado:                     # matar() mira lo mismo desde la ventana: que no se crucen
+            self._popen = proc
+            matar = self._matar_al_arrancar
+        if matar:                               # se canceló mientras arrancaba
             self._matar_arbol(proc.pid)
         decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
         resto = ""
@@ -6152,10 +6273,11 @@ class ProcesoExterno(QObject):
         """Termina el proceso y todo lo que lanzó (winget y el instalador)."""
         if self._hilo is None:
             return
-        p = self._popen
-        if p is None:
-            self._matar_al_arrancar = True
-            return
+        with self._candado:
+            p = self._popen
+            if p is None:
+                self._matar_al_arrancar = True
+                return
         self._matar_arbol(p.pid)
 
         def rematar():
@@ -7921,9 +8043,10 @@ class PaginaActualizar(QWidget):
 
     def _flujo_analizar(self, actualizar_origenes: bool, reporte: dict | None = None):
         self.consola.agregar("Revisando que winget sea el original y sus orígenes oficiales…", "titulo")
-        real = shutil.which("winget")
-        prueba = os.environ.get("UTILIDADES_WINGET_PRUEBA")
-        datos = {"Winget": real, "Usado": prueba or real, "Prueba": bool(prueba), "Admin": es_administrador()}
+        real, otro = ruta_winget()
+        prueba = variable_de_prueba("UTILIDADES_WINGET_PRUEBA")
+        datos = {"Winget": real, "Usado": prueba or real, "Prueba": bool(prueba), "Admin": es_administrador(),
+                 "OtroWinget": otro}
         r = yield self._powershell(SCRIPT_APPX, 120)
         if r.abortado:
             return
@@ -9498,7 +9621,7 @@ def repo_de_github() -> str:
 
 
 def url_ultima_release() -> str:
-    return os.environ.get(VARIABLE_RELEASE_PRUEBA) or f"https://api.github.com/repos/{repo_de_github()}/releases/latest"
+    return variable_de_prueba(VARIABLE_RELEASE_PRUEBA) or f"https://api.github.com/repos/{repo_de_github()}/releases/latest"
 
 
 def comparar_versiones(a: str | None, b: str | None) -> int | None:
@@ -9588,7 +9711,7 @@ def host_permitido(url: str) -> bool:
     """El instalador solo se baja de GitHub (github.com y sus servidores de descargas, siempre por HTTPS)."""
     p = urllib.parse.urlparse(url)
     if p.scheme == "file":
-        return bool(os.environ.get(VARIABLE_RELEASE_PRUEBA))        # solo en las pruebas
+        return bool(variable_de_prueba(VARIABLE_RELEASE_PRUEBA))    # solo en las pruebas
     host = (p.hostname or "").lower()
     return p.scheme == "https" and any(host == h or host.endswith("." + h) for h in HOSTS_DESCARGA_APP)
 
@@ -9727,14 +9850,18 @@ def script_ayudante_actualizar(instalador: str, sha256: str, argumentos: str, pi
     vuelve a comprobar el SHA256 justo antes de abrir el instalador (Inno Setup pide el permiso de
     administrador) y al terminar vuelve a abrir la app con tus permisos normales, diciéndole cómo fue
     («--actualizacion=versión:código»). Con el asistente, si terminó bien, la abre el propio instalador.
+    El instalador se deja abierto solo para lectura desde que se calcula su SHA256 hasta que termina: así
+    nadie puede cambiarlo ni borrarlo entre la comprobación y el momento en que Windows pide el permiso.
     """
     return (f"try {{ Wait-Process -Id {int(pid)} -Timeout 60 -ErrorAction Stop }} catch {{ }}; "
-            f"$f = {ps_texto(instalador)}; $codigo = 'inicio'; "
-            f"try {{ if (-not (Test-Path -LiteralPath $f)) {{ $codigo = 'falta' }} "
-            f"elseif ((Get-FileHash -LiteralPath $f -Algorithm SHA256 -ErrorAction Stop).Hash -ne "
-            f"{ps_texto(sha256.upper())}) {{ $codigo = 'hash' }} "
+            f"$f = {ps_texto(instalador)}; $codigo = 'inicio'; $fs = $null; "
+            f"try {{ if (-not (Test-Path -LiteralPath $f)) {{ $codigo = 'falta' }} else {{ "
+            f"$fs = [IO.File]::Open($f, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read); "
+            f"$sha = [Security.Cryptography.SHA256]::Create(); "
+            f"$h = [BitConverter]::ToString($sha.ComputeHash($fs)).Replace('-', ''); $sha.Dispose(); "
+            f"if ($h -ne {ps_texto(sha256.upper())}) {{ $codigo = 'hash' }} "
             f"else {{ $p = Start-Process -FilePath $f -ArgumentList {ps_texto(argumentos)} -PassThru -Wait; "
-            f"$codigo = [string]$p.ExitCode }} }} catch {{ }}; "
+            f"$codigo = [string]$p.ExitCode }} }} }} catch {{ }} finally {{ if ($fs) {{ $fs.Dispose() }} }}; "
             f"if ({'$true' if silencioso else '$false'} -or $codigo -ne '0') {{ Start-Process -FilePath {ps_texto(app)} "
             f"-ArgumentList ({ps_texto(f'{ARG_ACTUALIZACION}{version}:')} + $codigo) }}")
 
@@ -9747,10 +9874,12 @@ def lanzar_ayudante_actualizar(script: str) -> str | None:
     # Fuera del «job» de la app si se puede (si la abrió otro programa que cierra todo lo suyo al salir)
     for separar in (getattr(subprocess, "CREATE_BREAKAWAY_FROM_JOB", 0), 0):
         try:
-            CARPETA_DESCARGA_APP.mkdir(parents=True, exist_ok=True)     # el ayudante no se queda en la de la app
+            # El ayudante no se queda en la carpeta de la app (el instalador la reemplaza) ni en la de la
+            # descarga (al volver a abrirse, la app la borra y con el ayudante dentro quedaba vacía)
+            CARPETA_DATOS.mkdir(parents=True, exist_ok=True)
             subprocess.Popen([programa] + args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                              stderr=subprocess.DEVNULL, creationflags=flags | separar, env=entorno_powershell(),
-                             cwd=str(CARPETA_DESCARGA_APP))
+                             cwd=str(CARPETA_DATOS))
             return None
         except OSError as e:
             error = e
@@ -9920,7 +10049,8 @@ def navegador_notas(release: dict) -> QTextBrowser:
     """Las notas de una release (Markdown de GitHub) con sus enlaces."""
     notas = QTextBrowser()
     notas.setObjectName("notasRelease")
-    notas.setOpenExternalLinks(True)
+    notas.setOpenLinks(False)           # solo se abren en el navegador los enlaces web (no file:, ni otros)
+    notas.anchorClicked.connect(lambda url: url.scheme() in ("http", "https") and QDesktopServices.openUrl(url))
     notas.setMarkdown(release.get("notas") or "_Esta versión no trae notas._")
     return notas
 
@@ -10845,6 +10975,60 @@ def autoprueba(app: QApplication, ventana: VentanaPrincipal) -> int:
         if ES_WINDOWS:
             probar("copiar_avance_mt", avance_multihilo)
 
+        # 1e. Origen DENTRO del destino con /MIR: robocopy borraría el propio origen; la copia ni empieza
+        def origen_dentro_del_destino():
+            p = pag["Copiar"]
+            destino = tmp / "fotos"
+            fuente = destino / "2024"
+            fuente.mkdir(parents=True)
+            (fuente / "foto.txt").write_bytes(b"f")
+            (destino / "otra.txt").write_bytes(b"o")
+            errores = []
+            original = p.error
+            p.error = errores.append
+            p.sin_dialogos = True
+            p.origen.establecer(str(fuente))
+            p.destino.establecer(str(destino))
+            p.chk_carpeta.setChecked(False)
+            p.chk_simular.setChecked(False)
+            p.txt_extra.setText("/MIR")
+            try:
+                p.iniciar()
+                arranco = p.ocupada()
+                esperar(p, 60)
+            finally:
+                p.txt_extra.setText("")
+                p.error = original
+            registrar("copiar_origen_en_destino", not arranco and len(errores) == 1 and "DENTRO del destino" in errores[0]
+                      and (fuente / "foto.txt").exists() and (destino / "otra.txt").exists(),
+                      arranco=arranco, errores=len(errores))
+        if ES_WINDOWS:
+            probar("copiar_origen_en_destino", origen_dentro_del_destino)
+
+        # 1f. Al copiar la raíz de una unidad, la carpeta de destino hereda «oculto + sistema»: se le quitan
+        # solo los atributos que no tenía antes (con una carpeta propia a la que se le ponen a mano)
+        def destino_oculto():
+            import ctypes
+            fallos = []
+            for antes, esperado in ((None, 0), (0, 0), (ATRIBUTO_OCULTO, ATRIBUTO_OCULTO)):
+                carpeta = tmp / f"destino_oculto_{antes}"
+                carpeta.mkdir()
+                ctypes.windll.kernel32.SetFileAttributesW(str(carpeta), ATRIBUTO_OCULTO | ATRIBUTO_SISTEMA)
+                cambio = quitar_oculto_heredado(carpeta, antes)
+                quedo = (atributos_windows(carpeta) or 0) & (ATRIBUTO_OCULTO | ATRIBUTO_SISTEMA)
+                if not cambio or quedo != esperado:
+                    fallos.append(f"antes={antes}: cambió={cambio}, quedó={quedo}")
+            normal = tmp / "destino_normal"
+            normal.mkdir()
+            if quitar_oculto_heredado(normal, None) or quitar_oculto_heredado(tmp / "no_existe", None):
+                fallos.append("tocó una carpeta que no hacía falta")
+            unidad = os.path.splitdrive(str(tmp))[0] + "\\"
+            if not es_raiz_de_unidad(unidad) or es_raiz_de_unidad(str(tmp)):
+                fallos.append(f"raíz de unidad: {unidad}")
+            registrar("copiar_destino_oculto", not fallos, fallos=fallos)
+        if ES_WINDOWS:
+            probar("copiar_destino_oculto", destino_oculto)
+
         # 2. Listar rutas
         def rutas():
             p = pag["Listar rutas"]
@@ -10988,7 +11172,6 @@ def autoprueba(app: QApplication, ventana: VentanaPrincipal) -> int:
                 fallos.append(f"detalles: {detalles}")
             if evaluar_github({"repo": "a/b", "archivo": "x", "existe": True, "digest": "ab" * 32}, "AB" * 32)[0] != "ok":
                 fallos.append("github")
-            p = pag["Actualizaciones"]
             v = {"manifiesto": ("ok", "SHA256 · github.com"), "firma": {"tipo": "sin_firma", "texto": "sin firma"}}
             componer_verificacion(v)
             if v["tipo"] != "aviso":
@@ -11012,6 +11195,30 @@ def autoprueba(app: QApplication, ventana: VentanaPrincipal) -> int:
             if not es_distribucion_conda("CondaForge.Miniforge3") or es_distribucion_conda("Anaconda.Navigator"):
                 fallos.append("distribución de conda")
             ocupado = windows_installer_ocupado()       # solo que no truene
+            # El winget que se ejecuta tiene que ser el de App Installer: uno de otra carpeta del PATH no pasa
+            paquete = r"C:\Program Files\WindowsApps\Microsoft.DesktopAppInstaller_1.0_x64__8wekyb3d8bbwe"
+            appx = {"Status": "Ok", "SignatureKind": "Store", "Publisher": "CN=Microsoft Corporation, O=Microsoft Corporation",
+                    "Firma": "Valid", "Firmante": "CN=Microsoft Corporation, O=Microsoft Corporation",
+                    "Exe": paquete + r"\winget.exe", "Version": "1.0"}
+            for ruta, genuino in ((str(carpeta_alias_winget() / "winget.exe"), True), (paquete + r"\winget.exe", True),
+                                  (r"C:\Strawberry\c\bin\winget.cmd", False)):
+                if evaluar_seguridad({"Winget": ruta, "Usado": ruta, "Appx": appx})["genuino"] != genuino:
+                    fallos.append(f"winget genuino: {ruta}")
+            if not any("otro «winget»" in t for _, t in evaluar_seguridad(
+                    {"Winget": "w", "Usado": "w", "Appx": appx, "OtroWinget": r"C:\x\winget.cmd"})["comprobaciones"]):
+                fallos.append("aviso de otro winget en el PATH")
+            # Las variables de prueba no valen en la app instalada (aquí se simula quitando --autoprueba)
+            os.environ["UTILIDADES_PRUEBA_X"] = "1"
+            argv, sys.argv = sys.argv, [a for a in sys.argv if a != "--autoprueba"]
+            try:
+                visto = variable_de_prueba("UTILIDADES_PRUEBA_X")
+            finally:
+                sys.argv = argv
+                os.environ.pop("UTILIDADES_PRUEBA_X", None)
+            if visto != ("1" if forma_de_ejecucion() == "Código fuente" else None):
+                fallos.append(f"variable de prueba: {visto}")
+            if not RE_NOMBRE_RESERVADO.fullmatch("NUL") or RE_NOMBRE_RESERVADO.fullmatch("nulo"):
+                fallos.append("nombres reservados")
             registrar("actualizaciones_ayudas", not fallos, fallos=fallos, windows_installer_ocupado=ocupado)
         probar("actualizaciones_ayudas", ayudas_winget)
 
@@ -11221,7 +11428,8 @@ def autoprueba(app: QApplication, ventana: VentanaPrincipal) -> int:
                 args = argumentos_instalador(True, Path(r"C:\con espacios\x.log"))
                 script = script_ayudante_actualizar(str(falso), sha, args, 1234, "app.exe", "99.0.0", True)
                 if '/LOG="C:\\con espacios\\x.log"' not in args or "/SILENT" not in args or any(
-                        x not in script for x in ("Wait-Process -Id 1234", "Get-FileHash", sha.upper(), "99.0.0:")):
+                        x not in script for x in ("Wait-Process -Id 1234", "[IO.FileShare]::Read", "ComputeHash",
+                                                  sha.upper(), "99.0.0:")):
                     fallos.append("argumentos o ayudante")
                 if resultado_de_actualizacion(["x", f"{ARG_ACTUALIZACION}99.0.0:0"]) != ("99.0.0", "0"):
                     fallos.append("resultado_de_actualizacion")
@@ -11302,13 +11510,20 @@ def activar_registro_de_fallos():
     """
     fallo_grave.log (en la carpeta de datos) guarda la pila de Python si la app se cierra de
     golpe, los mensajes graves de Qt y los errores de Python no controlados: compilada sin
-    consola no habría otra pista. Se sobrescribe en cada arranque.
+    consola no habría otra pista. Empieza de cero en cada arranque; si el de la vez anterior traía
+    algo (la app falló y la volviste a abrir), queda en fallo_grave_anterior.log.
     """
     import faulthandler
     from PyQt6.QtCore import QtMsgType, qInstallMessageHandler
     try:
         CARPETA_DATOS.mkdir(parents=True, exist_ok=True)
-        archivo = open(CARPETA_DATOS / "fallo_grave.log", "w", encoding="utf-8")
+        ruta = CARPETA_DATOS / "fallo_grave.log"
+        try:
+            if ruta.is_file() and len(ruta.read_text(encoding="utf-8", errors="replace").strip().splitlines()) > 2:
+                os.replace(ruta, ruta.with_name("fallo_grave_anterior.log"))
+        except OSError:
+            pass                        # lo tiene abierto otra copia de la app: se deja como está
+        archivo = open(ruta, "w", encoding="utf-8")
         archivo.write(f"{APP_NOMBRE} {APP_VERSION} ({forma_de_ejecucion()}) · {time.strftime('%Y-%m-%d %H:%M:%S')}\n"
                       "Si la app falló o se cerró sola, aquí abajo queda el motivo:\n")
         archivo.flush()
