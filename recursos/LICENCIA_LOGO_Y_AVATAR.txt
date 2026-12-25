@@ -1,35 +1,176 @@
-LOGO Y AVATAR: NO ESTÁN BAJO LA GPL
-===================================
+LOGO, ICONO Y AVATAR: NO ESTÁN BAJO LA GPL
+==========================================
 
-El código de "Utilidades de archivos" es software libre bajo la GNU GPL v3
-(archivo LICENSE). Esa licencia NO cubre estos archivos de la carpeta recursos:
+(English version below)
 
-    logo_app.png        logo de la app
-    app.ico             el mismo logo como icono
-    avatar_DoMiN.jpg    avatar de DoMiNaTh0R
+El código de "Utilidades de archivos" es software libre bajo la GNU GPL v3 o
+posterior (archivo LICENSE). Esa licencia NO cubre las imágenes de los puntos 1
+y 2, que tienen las condiciones propias de este documento. Se aplican desde la
+versión 1.4.0.
 
-© 2026 Kevin González (DoMiNaTh0R). Todos los derechos reservados.
 
-Se permite copiarlos y redistribuirlos SIN MODIFICAR únicamente como parte de
-copias de este programa (el código fuente o el .exe compilado), para que la app
-se pueda compartir tal cual.
+1. LOGO E ICONO DE LA APP
+
+    recursos\logo_app.png             logo
+    recursos\app.ico                  el mismo logo como icono
+    Las imágenes del instalador       el mismo logo y la imagen de bienvenida
+                                      (van en el instalador, no en el código
+                                      fuente)
+
+Identifican a Utilidades de archivos y a su autor. Los creó Kevin González
+(DoMiNaTh0R) con herramientas de inteligencia artificial, a partir de sus
+indicaciones y su selección. Se reserva los derechos que la ley le reconozca
+sobre ellos y sobre el nombre de la app.
+
+Se permite, sin pedir permiso y también con fines comerciales:
+  - copiarlos y redistribuirlos SIN MODIFICAR como parte de copias de este
+    programa (el código fuente, el .exe compilado o su instalador), para que la
+    app se pueda compartir tal cual;
+  - mostrarlos para hablar del programa: capturas, reseñas, videos, tutoriales
+    y artículos.
 
 Sin permiso por escrito del autor NO se permite:
   - usarlos en otros proyectos, productos o sitios;
   - modificarlos o crear obras derivadas de ellos;
   - usarlos para identificar versiones modificadas (forks) de este programa:
-    quien publique una versión modificada debe poner su propio logo y avatar.
+    quien publique una versión modificada debe poner su propio logo e icono.
 
-Esto no limita ningún derecho que la GPL te da sobre el código: puedes
-modificarlo y compartirlo como dice la licencia; solo reemplaza estas imágenes.
-La app funciona sin ellas (si faltan, simplemente no se muestran).
+MARCAS DE OTROS. Los cuadros del logo representan las partes de la app. El de
+las actualizaciones lleva una ventana de cuatro cuadros grises con una flecha:
+es un dibujo hecho para esta app, no el logo de Microsoft. El de los entornos de
+Python lleva un símbolo que alude al de Python. Python y sus logos son marcas de
+la Python Software Foundation; Windows y su logo son marcas de Microsoft. Kevin
+González no reclama ningún derecho sobre esas marcas y este documento no da
+permiso para usarlas. Ni la Python Software Foundation ni Microsoft patrocinan o
+respaldan este programa ni tienen relación con él.
 
 
-English summary
----------------
-The source code is licensed under the GNU GPL v3 (see LICENSE). The files listed
-above (app logo, icon and the DoMiNaTh0R avatar) are NOT covered by the GPL:
-© 2026 Kevin González (DoMiNaTh0R), all rights reserved. They may be
-redistributed unmodified only as part of copies of this program. Any other use,
-modification, or use in modified versions (forks) requires written permission;
-forks must replace them with their own images.
+2. AVATAR DE DoMiNaTh0R
+
+    recursos\avatar_DoMiN.jpg
+
+El dibujo original de la calavera NO es de Kevin González. Es «Hand Drawn
+Vector Skull», de Nathan Brown (Room122), publicado en Vectortuts el 30 de
+octubre de 2008 como arte gratuito para trabajos personales y comerciales:
+
+    https://web.archive.org/web/20081102045442/http://vectortuts.com/freebies/vectors/hand-drawn-vector-skull/
+
+Su autor pide que se le dé crédito cuando sea posible y que nadie presente el
+dibujo como propio. DoMiNaTh0R lo modificó (colores y detalles) y lo usa como
+avatar. De esta versión, Kevin González solo se reserva sus cambios.
+
+Se permite redistribuirlo SIN MODIFICAR como parte de copias de este programa,
+también con fines comerciales, y mostrarlo para hablar del programa o de su
+autor.
+
+NO se permite usarlo para hacerse pasar por DoMiNaTh0R ni para dar a entender
+que respalda otra versión, producto o sitio. Quien publique una versión
+modificada de este programa debe quitarlo o poner el suyo.
+
+Nada de esto limita lo que Nathan Brown permite hacer con su dibujo original.
+
+
+3. LO QUE NO CAMBIA
+
+Este documento no limita ningún derecho que la GPL te da sobre el código:
+puedes modificarlo y compartirlo como dice la licencia; solo reemplaza esas
+imágenes. La app funciona sin ellas (si faltan, simplemente no se muestran) y
+también se puede compilar sin ellas: el .exe queda sin icono propio. Para usar
+las tuyas, pon tu logo como recursos\logo_app.png y borra app.ico: compilar.py
+lo crea de nuevo a partir de tu logo.
+
+Los iconos de la interfaz (casillas, flechas y engranaje) los dibuja el propio
+código, así que sí están bajo la GPL.
+
+© 2026 Kevin González (DoMiNaTh0R)
+Permisos y consultas:
+https://github.com/DoMiNaTh0R/UTILIDADES-ARCHIVOS-PYTHON/issues
+
+
+================================================================================
+
+
+LOGO, ICON AND AVATAR: NOT COVERED BY THE GPL
+=============================================
+
+The source code of "Utilidades de archivos" is free software under the GNU GPL
+v3 or later (LICENSE file). That license does NOT cover the images in sections 1
+and 2, which have their own terms, set out here. They apply from version 1.4.0
+on.
+
+
+1. APP LOGO AND ICON
+
+    recursos\logo_app.png             logo
+    recursos\app.ico                  the same logo as an icon
+    The installer images              the same logo and the welcome image (they
+                                      ship in the installer, not in the source
+                                      code)
+
+They identify Utilidades de archivos and its author. Kevin González (DoMiNaTh0R)
+created them with artificial intelligence tools, through prompts and selection
+of the results, and reserves whatever rights the law grants over them and over
+the name of the app.
+
+You may, without asking and also for commercial purposes:
+  - copy and redistribute them UNMODIFIED as part of copies of this program (the
+    source code, the compiled .exe or its installer), so that the app can be
+    shared as is;
+  - show them when talking about the program: screenshots, reviews, videos,
+    tutorials and articles.
+
+Without the author's written permission you may NOT:
+  - use them in other projects, products or sites;
+  - modify them or create derivative works from them;
+  - use them to identify modified versions (forks) of this program: anyone
+    publishing a modified version must use their own logo and icon.
+
+THIRD-PARTY TRADEMARKS. The tiles in the logo stand for the app's tabs. The
+updates tile shows a window made of four gray squares with an arrow: it was
+drawn for this app and is not Microsoft's logo. The Python environments tile
+carries a symbol that refers to Python's. Python and its logos are trademarks of
+the Python Software Foundation; Windows and its logo are trademarks of
+Microsoft. Kevin González claims no rights over those trademarks, and this
+document gives no permission to use them. Neither the Python Software Foundation
+nor Microsoft sponsors, endorses or is affiliated with this program.
+
+
+2. DoMiNaTh0R'S AVATAR
+
+    recursos\avatar_DoMiN.jpg
+
+The original skull drawing is NOT by Kevin González. It is "Hand Drawn Vector
+Skull", by Nathan Brown (Room122), published on Vectortuts on October 30, 2008
+as free artwork for personal and commercial works:
+
+    https://web.archive.org/web/20081102045442/http://vectortuts.com/freebies/vectors/hand-drawn-vector-skull/
+
+Its author asks to be credited wherever possible and that nobody present the
+drawing as their own. DoMiNaTh0R modified it (colors and details) and uses it as
+an avatar. In this version, Kevin González only reserves those changes.
+
+You may redistribute it UNMODIFIED as part of copies of this program, also for
+commercial purposes, and show it when talking about the program or its author.
+
+You may NOT use it to impersonate DoMiNaTh0R or to imply an endorsement of
+another version, product or site. Anyone publishing a modified version of this
+program must remove it or use their own.
+
+Nothing here limits what Nathan Brown allows with the original drawing.
+
+
+3. WHAT DOES NOT CHANGE
+
+This document does not limit any right the GPL gives you over the code: you may
+modify and share it as the license says; just replace those images. The app
+works without them (if missing, they are simply not shown) and can also be built
+without them: the .exe just has no icon of its own. To use yours, save your logo
+as recursos\logo_app.png and delete app.ico: compilar.py creates it again from
+your logo.
+
+The interface icons (check boxes, arrows and gear) are drawn by the code itself,
+so they are covered by the GPL.
+
+© 2026 Kevin González (DoMiNaTh0R)
+Permissions and inquiries:
+https://github.com/DoMiNaTh0R/UTILIDADES-ARCHIVOS-PYTHON/issues

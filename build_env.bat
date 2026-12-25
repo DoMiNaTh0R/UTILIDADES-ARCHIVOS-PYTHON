@@ -1,7 +1,7 @@
 @echo off
 setlocal
 :: Crea (o actualiza) el entorno virtual build_env con todo lo necesario para
-:: ejecutar y compilar la app (PyQt6, Pillow y PyInstaller).
+:: ejecutar y compilar la app (PySide6, Pillow y PyInstaller).
 :: Funciona en rutas con espacios y parentesis.
 cd /d "%~dp0"
 echo === Utilidades de archivos: entorno virtual (build_env) ===
@@ -28,7 +28,7 @@ python -m venv build_env
 
 :revisar
 if exist "build_env\Scripts\python.exe" goto instalar
-echo No se pudo crear el entorno virtual. Instala Python 3.9 o superior.
+echo No se pudo crear el entorno virtual. Instala Python 3.10 o superior.
 pause
 exit /b 1
 
@@ -36,7 +36,9 @@ exit /b 1
 "build_env\Scripts\python.exe" -m pip install --upgrade pip
 if errorlevel 1 goto error_pip
 
-"build_env\Scripts\python.exe" -m pip install --upgrade PyQt6 Pillow "pyinstaller>=6.10" pyinstaller-hooks-contrib
+:: Hasta la 1.3.2 la app usaba PyQt6: si sigue en el venv, saldria en los avisos de terceros sin usarse
+"build_env\Scripts\python.exe" -m pip uninstall --yes PyQt6 PyQt6-Qt6 PyQt6-sip >nul 2>nul
+"build_env\Scripts\python.exe" -m pip install --upgrade PySide6-Essentials Pillow "pyinstaller>=6.10" pyinstaller-hooks-contrib
 if errorlevel 1 goto error_pip
 
 echo.

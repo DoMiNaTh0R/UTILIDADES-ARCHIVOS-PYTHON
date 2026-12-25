@@ -6,11 +6,11 @@ Descarga el instalador de la página de [Releases](https://github.com/DoMiNaTh0R
 
 ## Compilar tú mismo (PyInstaller)
 
-**Necesitas:** Windows 10/11 y [Python](https://www.python.org/downloads/windows/) 3.9 o superior (recomendado 3.13, con el lanzador `py`).
+**Necesitas:** Windows 10/11 y [Python](https://www.python.org/downloads/windows/) 3.10 o superior (recomendado 3.13, con el lanzador `py`).
 
 ### 1. Crear el entorno virtual
 
-Doble clic en **`build_env.bat`**. Crea la carpeta `build_env\` con PyQt6, Pillow y PyInstaller (si ya existe, solo los actualiza).
+Doble clic en **`build_env.bat`**. Crea la carpeta `build_env\` con PySide6, Pillow y PyInstaller (si ya existe, solo los actualiza).
 
 Para abrir la app sin compilar:
 
@@ -36,7 +36,7 @@ build_env\Scripts\python.exe compilar.py [--onefile] [--consola] [--sin-prueba]
 - `--consola`: con ventana de consola, para ver errores.
 - `--sin-prueba`: no ejecuta la autoprueba al terminar.
 
-Al terminar, `compilar.py` abre el `.exe` con `--autoprueba` (sin mostrar la ventana y sin tocar tu configuración) y muestra `OK` o `FALLO` por cada prueba. Junto al `.exe` quedan `LICENSE`, `THIRD_PARTY_NOTICES.txt` y `LICENCIA_LOGO_Y_AVATAR.txt`.
+Al terminar, `compilar.py` abre el `.exe` con `--autoprueba` (sin mostrar la ventana y sin tocar tu configuración) y muestra `OK` o `FALLO` por cada prueba. Junto al `.exe` quedan `LICENSE`, `LICENCIA_LGPL-3.0.txt`, `THIRD_PARTY_NOTICES.txt` y `LICENCIA_LOGO_Y_AVATAR.txt`.
 
 ### Notas
 

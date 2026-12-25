@@ -17,13 +17,13 @@
 #  con este programa (archivo LICENSE). Si no, visita <https://www.gnu.org/licenses/>.
 #
 #  El logo y el avatar (recursos/logo_app.png, app.ico y avatar_DoMiN.jpg) NO
-#  están bajo la GPL: © Kevin González, todos los derechos reservados. Ver
+#  están bajo la GPL: tienen condiciones propias. Ver
 #  recursos/LICENCIA_LOGO_Y_AVATAR.txt.
 #
 #  Código fuente: https://github.com/DoMiNaTh0R/UTILIDADES-ARCHIVOS-PYTHON
 # =============================================================================
 """
-utilidades_archivos.py — Utilidades de archivos en una sola ventana (PyQt6).
+utilidades_archivos.py — Utilidades de archivos en una sola ventana (PySide6).
 
 Pestañas:
     1. Copiar            Robocopy con exclusiones editables, sesiones guardadas y salida en vivo.
@@ -42,7 +42,7 @@ La configuración (tema, sesiones guardadas, último venv...) y los registros vi
 %LOCALAPPDATA%\\DEUS MACHINA\\UtilidadesArchivos (utilidades_config.json y registros\\), igual con el
 código fuente que con el .exe compilado.
 
-Requisitos: Python 3.9+ y PyQt6  (pip install PyQt6)
+Requisitos: Python 3.10+ y PySide6  (pip install PySide6-Essentials)
 
 Se compila con PyInstaller (ver INSTALL.md y compilar.py). Tras compilar:
     UtilidadesArchivos.exe --autoprueba    prueba sin ventana y deja autoprueba.json
@@ -54,6 +54,7 @@ import bisect
 import codecs
 import copy
 import fnmatch
+import html
 import json
 import math
 import ntpath
@@ -72,25 +73,26 @@ from array import array
 from collections import defaultdict, deque
 from pathlib import Path
 
-from PyQt6.QtCore import (PYQT_VERSION_STR, QT_VERSION_STR, QByteArray, QElapsedTimer, QObject, QProcess,
-                          QSize, Qt, QThread, QTimer, QUrl, pyqtSignal)
-from PyQt6.QtGui import (QColor, QDesktopServices, QFont, QFontDatabase, QFontMetrics, QIcon, QPainter,
-                         QPainterPath, QPalette, QPixmap, QTextCharFormat, QTextCursor)
-from PyQt6.QtWidgets import (QAbstractItemView, QAbstractScrollArea, QApplication, QButtonGroup,
-                             QCheckBox, QComboBox, QDialog, QFileDialog, QFrame,
-                             QGridLayout, QHBoxLayout, QHeaderView,
-                             QInputDialog, QLabel, QLineEdit, QListWidget,
-                             QListWidgetItem, QMainWindow, QMenu, QMessageBox,
-                             QPlainTextEdit, QProgressBar, QPushButton,
-                             QRadioButton, QScrollArea, QSizePolicy, QSpinBox,
-                             QSplitter, QTableWidget, QTableWidgetItem,
-                             QTabWidget, QTextBrowser, QVBoxLayout, QWidget)
+from PySide6 import __version__ as PYSIDE_VERSION
+from PySide6.QtCore import (QByteArray, QElapsedTimer, QEvent, QObject, QProcess, QSize, Qt, QThread, QTimer, QUrl,
+                            Signal, qVersion)
+from PySide6.QtGui import (QColor, QDesktopServices, QFont, QFontDatabase, QFontMetrics, QIcon, QPainter,
+                           QPainterPath, QPalette, QPixmap, QTextCharFormat, QTextCursor)
+from PySide6.QtWidgets import (QAbstractItemView, QAbstractScrollArea, QApplication, QBoxLayout, QButtonGroup,
+                               QCheckBox, QComboBox, QDialog, QFileDialog, QFrame,
+                               QGridLayout, QHBoxLayout, QHeaderView,
+                               QInputDialog, QLabel, QLineEdit, QListWidget,
+                               QListWidgetItem, QMainWindow, QMenu, QMessageBox,
+                               QPlainTextEdit, QProgressBar, QPushButton,
+                               QRadioButton, QScrollArea, QSizePolicy, QSpinBox,
+                               QSplitter, QStackedWidget, QTableWidget, QTableWidgetItem,
+                               QTabWidget, QTextBrowser, QVBoxLayout, QWidget)
 
-# Datos de la app: los scripts de compilación los leen de aquí (sin importar PyQt6)
+# Datos de la app: los scripts de compilación los leen de aquí (sin importar PySide6)
 APP_NOMBRE = "Utilidades de archivos"
 APP_ID = "UtilidadesArchivos"            # nombre del .exe y de su carpeta de datos
 APP_EDITOR = "DEUS MACHINA"              # carpeta del editor en %LOCALAPPDATA%: los datos van en <editor>\<APP_ID>
-APP_VERSION = "1.3.2"
+APP_VERSION = "1.4.0"
 APP_AUTOR = "DoMiNaTh0R"
 APP_AUTOR_NOMBRE = "Kevin González"
 APP_ANIO = "2026"
@@ -343,8 +345,41 @@ def elegir_fuente(candidatas: list[str]) -> str:
     return QApplication.font().family()
 
 
+# Iconos de línea (cuadro de 24×24) del menú lateral y del registro
+TRAZOS_ICONOS = {
+    "copiar": "M9 9h11v11H9z M5 15H4V4h11v1",
+    "organizar": "M3 6.5h6l2 2.5h10v10.5H3z",
+    "rutas": "M9 6h11 M9 12h11 M9 18h11 M4.5 6h.01 M4.5 12h.01 M4.5 18h.01",
+    "entorno": "M5 7l5 5-5 5 M12.5 17.5H19",
+    "licencias": "M6 3h8l4 4v14H6z M14 3v4h4 M9 12h6 M9 16h6",
+    "actualizar": "M20 11a8 8 0 0 0-14.3-4L3 9.5 M3 4.5v5h5 M4 13a8 8 0 0 0 14.3 4L21 14.5 M21 19.5v-5h-5",
+    "acerca": "M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18z M12 11v5.5 M12 7.5h.01",
+    "sol": ("M12 8a4 4 0 1 0 0 8a4 4 0 0 0 0-8z M12 2.5v2 M12 19.5v2 M2.5 12h2 M19.5 12h2 M5.3 5.3l1.4 1.4 "
+            "M17.3 17.3l1.4 1.4 M5.3 18.7l1.4-1.4 M17.3 6.7l1.4-1.4"),
+    "luna": "M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z",
+    "plegado": "M9 6l6 6-6 6",
+    "desplegado": "M6 9l6 6 6-6",
+    "registro": "M4 5h16v14H4z M8 10l2.5 2.5L8 15 M13 15h3.5",
+    "buscar": "M10.5 4a6.5 6.5 0 1 0 0 13a6.5 6.5 0 0 0 0-13z M15.5 15.5L20.5 20.5",
+    "seguridad": "M12 3l7.5 3v5.5c0 4.5-3 7.8-7.5 9.5c-4.5-1.7-7.5-5-7.5-9.5V6z M8.8 12l2.3 2.3L15.4 10",
+    "instalar": "M12 4v10.5 M7.5 10.5L12 15l4.5-4.5 M4.5 19.5h15",
+    "terminar": "M6 21V4 M6 4.5h12l-2.5 4l2.5 4H6",
+    "ignorar": "M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 0 0 0-17z M6.2 6.2l11.6 11.6",
+    "firma": "M4 20h16 M5 16l1-4L15.5 2.5l3 3L9 15z",
+}
+ICONOS_TEMA: dict[str, str] = {}        # nombre → .svg del tema en uso (los «_activo», con el color de lo elegido)
+
+
+def icono(nombre: str, activo: str | None = None) -> QIcon:
+    """Icono de línea del tema en uso; «activo» es el que se ve con el botón marcado."""
+    ic = QIcon(ICONOS_TEMA.get(nombre, ""))
+    if activo:
+        ic.addFile(ICONOS_TEMA.get(activo, ""), QSize(), QIcon.Mode.Normal, QIcon.State.On)
+    return ic
+
+
 def preparar_iconos(p: dict, tema: str) -> dict:
-    """Escribe los SVG (check, flechas) del tema en una carpeta temporal para usarlos en QSS."""
+    """Escribe los SVG del tema en una carpeta temporal, para usarlos en QSS y en los botones."""
     carpeta = Path(tempfile.gettempdir()) / "utilidades_archivos_iconos"
     carpeta.mkdir(parents=True, exist_ok=True)
     trazos = {
@@ -355,18 +390,31 @@ def preparar_iconos(p: dict, tema: str) -> dict:
     svgs = {nombre: (f'<path d="{d}" fill="none" stroke="{color}" stroke-width="3" '
                      'stroke-linecap="round" stroke-linejoin="round"/>')
             for nombre, (d, color) in trazos.items()}
+    for nombre, d in TRAZOS_ICONOS.items():
+        for sufijo, color in (("", p["texto_suave"]), ("_activo", p["texto_primario_suave"])):
+            svgs[f"linea_{nombre}{sufijo}"] = (f'<path d="{d}" fill="none" stroke="{color}" stroke-width="1.9" '
+                                               'stroke-linecap="round" stroke-linejoin="round"/>')
     # Engranaje (botón de opciones): contorno con 8 dientes y el agujero del centro
     svgs["engranaje"] = (f'<path d="{ruta_engranaje()}" fill="{p["texto_suave"]}" fill-rule="evenodd" '
                          f'stroke="{p["texto_suave"]}" stroke-width="1" stroke-linejoin="round"/>')
+    for nombre, x, fondo, borde, bola in (
+            ("interruptor_no", 11, p["superficie_alta"], p["borde_fuerte"], p["texto_suave"]),
+            ("interruptor_si", 27, p["primario"], p["primario"], p["sobre_primario"]),
+            ("interruptor_no_gris", 11, p["deshabilitado_bg"], p["borde"], p["borde"]),
+            ("interruptor_si_gris", 27, p["borde"], p["borde"], p["deshabilitado_texto"])):
+        svgs[nombre] = (f'<rect x="1" y="1" width="36" height="20" rx="10" fill="{fondo}" stroke="{borde}" '
+                        f'stroke-width="1.5"/><circle cx="{x}" cy="11" r="6" fill="{bola}"/>')
     rutas = {}
     for nombre, cuerpo in svgs.items():
-        svg = f'<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">{cuerpo}</svg>'
+        w, h = (38, 22) if nombre.startswith("interruptor") else (24, 24)
+        svg = f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}">{cuerpo}</svg>'
         ruta = carpeta / f"{nombre}_{tema}.svg"
         try:
             ruta.write_text(svg, encoding="utf-8")
         except OSError:
             pass
         rutas[nombre] = ruta.as_posix()
+    ICONOS_TEMA.update({n.removeprefix("linea_"): r for n, r in rutas.items() if n.startswith("linea_")})
     return rutas
 
 
@@ -393,16 +441,22 @@ QWidget {{
 QMainWindow, QDialog, QMessageBox, QInputDialog {{ background-color: {p['bg']}; }}
 QWidget#raiz, QWidget#contenidoScroll, QWidget#pagina {{ background-color: {p['bg']}; }}
 
-/* ─── Barra superior ─────────────────────────────── */
-QFrame#barraSuperior {{
-    background-color: {p['superficie']};
-    border: none;
-    border-bottom: 1px solid {p['borde']};
+/* ─── Menú lateral ───────────────────────────────── */
+QFrame#menuLateral {{ background-color: {p['superficie']}; border: none; border-right: 1px solid {p['borde']}; }}
+QFrame#lineaMenu {{ background-color: {p['borde']}; border: none; min-height: 1px; max-height: 1px; }}
+QLabel[class="grupo-menu"] {{
+    font-size: 11px; font-weight: 600; color: {p['texto_suave']}; padding: 12px 12px 3px 12px;
 }}
-QLabel[class="titulo-app"] {{
-    font-family: '{f_titulo}';
-    font-size: {TXT_HEADLINE_MD}px;
-    font-weight: 600;
+QPushButton[class="menu"] {{
+    background: transparent; border: none; border-radius: {RADIUS_LG}px; text-align: left;
+    padding: 8px 12px; font-size: {TXT_BODY_SM}px; font-weight: 600; color: {p['texto_suave']};
+}}
+QPushButton[class="menu"]:hover {{ background-color: {p['superficie_baja']}; color: {p['texto']}; }}
+QPushButton[class="menu"]:focus {{ border: 1px solid {p['borde_fuerte']}; padding: 7px 11px; }}
+QPushButton[class="menu"]:checked {{ background-color: {p['primario_suave']}; color: {p['texto_primario_suave']}; }}
+QLabel[class="insignia"] {{
+    background-color: {p['primario']}; color: {p['sobre_primario']}; border-radius: 9px;
+    font-size: 11px; font-weight: 700; padding: 0 6px; min-height: 18px; max-height: 18px; min-width: 8px;
 }}
 
 /* ─── Textos ─────────────────────────────────────── */
@@ -507,13 +561,27 @@ QPushButton[class="primario"]:disabled {{
     border-color: {p['borde']};
 }}
 QPushButton[class="fantasma"] {{
-    background: transparent;
-    border: 1px solid transparent;
-    color: {p['texto_suave']};
-    padding: {SPACING_SM}px {SPACING_SM}px;
+    background-color: {p['superficie_alta']};
+    border: 1px solid {p['superficie_alta']};
+    color: {p['texto']};
+    padding: {SPACING_SM}px {SPACING_SM + SPACING_XS}px;
 }}
-QPushButton[class="fantasma"]:hover {{ background-color: {p['superficie_alta']}; color: {p['texto']}; }}
-QPushButton[class="fantasma"]:disabled {{ background: transparent; color: {p['deshabilitado_texto']}; }}
+QPushButton[class="fantasma"]:hover {{ background-color: {p['borde']}; border-color: {p['borde']}; }}
+QPushButton[class="fantasma"]:pressed {{ background-color: {p['primario_suave']}; color: {p['texto_primario_suave']}; }}
+QPushButton[class="fantasma"]:focus {{ border-color: {p['primario']}; }}
+QPushButton[class="fantasma"]:disabled {{
+    background-color: {p['deshabilitado_bg']}; border-color: {p['deshabilitado_bg']}; color: {p['deshabilitado_texto']};
+}}
+QPushButton[class="en-tabla"] {{
+    background: transparent;
+    border: none;
+    border-radius: 0;
+    color: {p['primario']};
+    padding: 0 {SPACING_SM}px;
+    text-align: left;
+    text-decoration: underline;
+}}
+QPushButton[class="en-tabla"]:hover {{ background-color: {p['superficie_alta']}; }}
 QPushButton[class="creador"] {{
     background: transparent;
     border: 1px solid {p['borde']};
@@ -744,6 +812,35 @@ QLabel[class="seccion"] {{
     padding-top: {SPACING_XS}px;
 }}
 
+/* ─── Ventana de opciones ────────────────────────── */
+QLabel[class="opcion"] {{ font-size: {TXT_BODY_MD}px; font-weight: 600; }}
+QLabel[class="opcion-ayuda"] {{ font-size: {TXT_BODY_SM}px; color: {p['texto_suave']}; }}
+QLabel[class="opcion"]:disabled, QLabel[class="opcion-ayuda"]:disabled {{ color: {p['deshabilitado_texto']}; }}
+QFrame[class="linea-opcion"] {{ background-color: {p['superficie_alta']}; border: none; min-height: 1px; max-height: 1px; }}
+QCheckBox[class="interruptor"] {{ spacing: 0; padding: 3px; border: 1px solid transparent; border-radius: 14px; }}
+QCheckBox[class="interruptor"]:focus {{ border-color: {p['primario']}; }}
+QCheckBox[class="interruptor"]::indicator {{
+    width: 38px; height: 22px; border: none; background: transparent; image: url({ic['interruptor_no']});
+}}
+QCheckBox[class="interruptor"]::indicator:checked {{
+    border: none; background: transparent; image: url({ic['interruptor_si']});
+}}
+QCheckBox[class="interruptor"]::indicator:disabled {{ background: transparent; image: url({ic['interruptor_no_gris']}); }}
+QCheckBox[class="interruptor"]::indicator:checked:disabled {{
+    background: transparent; image: url({ic['interruptor_si_gris']});
+}}
+
+/* ─── Tarjetas, tablas y campos ──────────────────── */
+QFrame[class="card"] {{ border-radius: 10px; }}
+QPushButton, QLineEdit, QSpinBox, QComboBox, QTableWidget, QListWidget, QPlainTextEdit#consola {{ border-radius: 6px; }}
+QLineEdit, QSpinBox, QComboBox {{ background-color: {p['superficie_baja']}; }}
+QTableWidget::item {{ border-bottom: 1px solid {p['superficie_baja']}; }}
+QPushButton[class="plegar"] {{
+    background: transparent; border: none; text-align: left; padding: 2px 0;
+    font-family: '{f_titulo}'; font-size: {TXT_HEADLINE_SM}px; font-weight: 600; color: {p['texto']};
+}}
+QPushButton[class="plegar"]:hover {{ color: {p['primario']}; }}
+
 /* ─── Versión nueva de la app ────────────────────── */
 QFrame#avisoApp {{
     background-color: {p['primario_suave']};
@@ -790,7 +887,7 @@ def paleta_qt(p: dict) -> QPalette:
 
 def cargar_traduccion_qt(app: QApplication):
     """Los menús propios de Qt (Copiar, Pegar, Seleccionar todo…) en español."""
-    from PyQt6.QtCore import QLibraryInfo, QTranslator
+    from PySide6.QtCore import QLibraryInfo, QTranslator
     # La de Qt; en la versión de Nuitka, compilar.py la deja en traducciones\
     carpetas = [QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath),
                 str(carpeta_recursos().parent / "traducciones"),
@@ -881,6 +978,319 @@ def normalizar_extension(texto: str) -> str:
 
 def abrir_en_sistema(ruta):
     QDesktopServices.openUrl(QUrl.fromLocalFile(str(ruta)))
+
+
+# ─── Avisos: sonido e icono en naranja en la barra de tareas ────────────────
+# Las notas de cada sonido: (frecuencia en Hz, segundo en que empieza, duración). Se generan al
+# vuelo: no hay archivos de audio que repartir ni licencias que añadir.
+SONIDOS = {
+    "terminado": ((659.25, 0.0, 0.30), (783.99, 0.13, 0.30), (1046.50, 0.26, 0.55)),    # mi, sol, do
+    "atencion": ((880.0, 0.0, 0.20), (880.0, 0.22, 0.34)),                              # dos toques
+}
+_CACHE_SONIDOS: dict = {}
+
+
+def sonido_wav(nombre: str) -> bytes:
+    """El sonido como un .wav en memoria (22 050 Hz, mono, 16 bits)."""
+    if nombre not in _CACHE_SONIDOS:
+        import struct
+        ritmo = 22050
+        notas = SONIDOS[nombre]
+        muestras = [0.0] * int(ritmo * (max(i + d for _, i, d in notas) + 0.05))
+        for frecuencia, inicio, duracion in notas:
+            primera = int(ritmo * inicio)
+            for n in range(int(ritmo * duracion)):
+                t = n / ritmo
+                # Entra en 5 ms, se apaga poco a poco y acaba en cero: así no se oyen chasquidos
+                volumen = min(t / 0.005, 1.0) * math.exp(-5.0 * t / duracion) * min((duracion - t) / 0.02, 1.0)
+                angulo = 2 * math.pi * frecuencia * t
+                muestras[primera + n] += 0.22 * volumen * (math.sin(angulo) + 0.25 * math.sin(2 * angulo))
+        datos = struct.pack(f"<{len(muestras)}h", *(int(max(-1.0, min(1.0, m)) * 32767) for m in muestras))
+        _CACHE_SONIDOS[nombre] = (b"RIFF" + struct.pack("<I", 36 + len(datos)) + b"WAVEfmt "
+                                  + struct.pack("<IHHIIHH", 16, 1, 1, ritmo, ritmo * 2, 2, 16)
+                                  + b"data" + struct.pack("<I", len(datos)) + datos)
+    return _CACHE_SONIDOS[nombre]
+
+
+def reproducir_sonido(nombre: str):
+    """Lo toca sin trabar la ventana (con el volumen de Windows). Sin tarjeta de sonido no pasa nada."""
+    if not ES_WINDOWS:
+        return
+
+    def tocar():
+        try:
+            import winsound
+            # Desde la memoria, Windows solo lo toca de forma síncrona: por eso va en su propio hilo
+            winsound.PlaySound(sonido_wav(nombre), winsound.SND_MEMORY | winsound.SND_NODEFAULT)
+        except (ImportError, RuntimeError, OSError):
+            pass
+    threading.Thread(target=tocar, daemon=True, name="sonido").start()
+
+
+def parpadear_en_barra(ventana: QWidget, activo: bool = True):
+    """
+    El icono de la ventana en la barra de tareas parpadea y se queda en naranja hasta que vuelvas a la app
+    (activo=False lo apaga). ventana: la principal, que es la que tiene botón en la barra.
+    """
+    if not ES_WINDOWS:
+        return
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        class FLASHWINFO(ctypes.Structure):
+            _fields_ = [("cbSize", wintypes.UINT), ("hwnd", wintypes.HWND), ("dwFlags", wintypes.DWORD),
+                        ("uCount", wintypes.UINT), ("dwTimeout", wintypes.DWORD)]
+        FLASHW_STOP, FLASHW_TRAY, FLASHW_TIMERNOFG = 0, 2, 12
+        info = FLASHWINFO(ctypes.sizeof(FLASHWINFO), int(ventana.winId()),
+                          FLASHW_TRAY | FLASHW_TIMERNOFG if activo else FLASHW_STOP, 0, 0)
+        ctypes.windll.user32.FlashWindowEx(ctypes.byref(info))
+    except (OSError, AttributeError):
+        pass
+
+
+# ─── La PC no se duerme con algo en curso ──────────────────────────────────
+
+def mantener_despierta(activo: bool) -> int:
+    """
+    Pide a Windows que no se suspenda sola mientras hay algo en curso (la pantalla sí se puede apagar).
+    Vale para el hilo que la llama y se quita sola si la app se cierra. Devuelve el estado anterior.
+    """
+    if not ES_WINDOWS:
+        return 0
+    import ctypes
+    ES_CONTINUOUS, ES_SYSTEM_REQUIRED = 0x80000000, 0x1
+    pedir = ctypes.WinDLL("kernel32").SetThreadExecutionState
+    pedir.argtypes, pedir.restype = [ctypes.c_uint], ctypes.c_uint
+    return pedir(ES_CONTINUOUS | (ES_SYSTEM_REQUIRED if activo else 0))
+
+
+# ─── Apagar el equipo ───────────────────────────────────────────────────────
+
+SEGUNDOS_APAGADO = 60       # lo que hay para cancelarlo
+
+
+def apagar_equipo() -> str | None:
+    """
+    Apaga Windows por completo (así también termina lo que pedía reiniciar). Con /t 0 y sin /f no cierra nada
+    a la fuerza: si un programa tiene algo sin guardar, Windows lo muestra y espera. Devuelve el motivo si no
+    se pudo, o None si ya se está apagando.
+    """
+    if not ES_WINDOWS or "--autoprueba" in sys.argv:
+        return "Aquí no se apaga nada."
+    apagar = Path(os.environ.get("SystemRoot") or r"C:\Windows") / "System32" / "shutdown.exe"
+    try:
+        r = subprocess.run([str(apagar), "/s", "/t", "0"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                           stderr=subprocess.STDOUT, timeout=20, creationflags=subprocess.CREATE_NO_WINDOW)
+    except (OSError, subprocess.SubprocessError) as e:
+        return str(e)
+    if r.returncode == 0:
+        return None
+    return r.stdout.decode("oem", "replace").strip() or f"Windows devolvió el código {r.returncode}."
+
+
+# ─── Una sola copia abierta ─────────────────────────────────────────────────
+
+class InstanciaUnica:
+    """
+    Con dos copias abiertas, la última que guarda borra las sesiones y opciones que guardó la otra. La
+    segunda le pide a la primera que se muestre y se cierra. El nombre lleva la carpeta de datos: una copia
+    que usa otros datos no estorba. También funciona si una de las dos corre como administrador.
+    """
+    YA_EXISTE, SIN_PERMISO = 183, 5
+    SINCRONIZAR, MODIFICAR = 0x100000, 0x2
+
+    def __init__(self, carpeta: Path):
+        import hashlib
+        self.nombre = f"Local\\{APP_ID}." + hashlib.sha256(norm(carpeta).encode("utf-8")).hexdigest()[:16]
+        self._mutex = self._mostrar = self._visto = None
+        self._aviso = None
+
+    @staticmethod
+    def _k32():
+        import ctypes
+        from ctypes import wintypes
+        k = ctypes.WinDLL("kernel32", use_last_error=True)
+        for funcion, argumentos in ((k.CreateMutexW, [ctypes.c_void_p, wintypes.BOOL, wintypes.LPCWSTR]),
+                                    (k.CreateEventW, [ctypes.c_void_p, wintypes.BOOL, wintypes.BOOL, wintypes.LPCWSTR]),
+                                    (k.OpenEventW, [wintypes.DWORD, wintypes.BOOL, wintypes.LPCWSTR])):
+            funcion.argtypes, funcion.restype = argumentos, wintypes.HANDLE
+        k.SetEvent.argtypes = k.CloseHandle.argtypes = [wintypes.HANDLE]
+        k.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+        k.LocalFree.argtypes = [ctypes.c_void_p]
+        return k
+
+    @staticmethod
+    def _permisos(k32):
+        """Para que una copia normal pueda avisarle a una que corre como administrador."""
+        import ctypes
+        from ctypes import wintypes
+
+        class SECURITY_ATTRIBUTES(ctypes.Structure):
+            _fields_ = [("nLength", wintypes.DWORD), ("lpSecurityDescriptor", ctypes.c_void_p),
+                        ("bInheritHandle", wintypes.BOOL)]
+        descriptor = ctypes.c_void_p()
+        convertir = ctypes.WinDLL("advapi32").ConvertStringSecurityDescriptorToSecurityDescriptorW
+        convertir.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, ctypes.POINTER(ctypes.c_void_p), ctypes.c_void_p]
+        if not convertir("D:(A;;GA;;;OW)(A;;GA;;;SY)(A;;GA;;;BA)(A;;GA;;;IU)S:(ML;;NW;;;ME)", 1,
+                         ctypes.byref(descriptor), None):
+            return None
+        return SECURITY_ATTRIBUTES(ctypes.sizeof(SECURITY_ATTRIBUTES), descriptor, False)
+
+    def tomar(self, segundos: float = 0) -> bool:
+        """True si esta es la única. segundos: cuánto esperar a que se cierre la otra (al reabrirse la app)."""
+        if not ES_WINDOWS:
+            return True
+        import ctypes
+        try:
+            k32 = self._k32()
+            permisos = self._permisos(k32)
+            ref = ctypes.byref(permisos) if permisos is not None else None
+            limite = time.monotonic() + segundos
+            while True:
+                mutex = k32.CreateMutexW(ref, False, self.nombre)
+                error = ctypes.get_last_error()
+                if mutex and error != self.YA_EXISTE:
+                    self._mutex = mutex
+                    self._mostrar = k32.CreateEventW(ref, False, False, self.nombre + ".mostrar")
+                    self._visto = k32.CreateEventW(ref, False, False, self.nombre + ".visto")
+                    if permisos is not None:
+                        k32.LocalFree(permisos.lpSecurityDescriptor)
+                    return True
+                if mutex:
+                    k32.CloseHandle(mutex)
+                elif error != self.SIN_PERMISO:
+                    return True                     # Windows no deja saberlo: mejor abrir que no abrir
+                if time.monotonic() >= limite:
+                    return False
+                time.sleep(0.2)
+        except (OSError, AttributeError):
+            return True
+
+    def avisar_a_la_otra(self, segundos: float = 15) -> bool:
+        """Le pide a la copia abierta que se muestre. False si no contesta (está trabada)."""
+        import ctypes
+        from ctypes import wintypes
+        try:
+            k32 = self._k32()
+            ctypes.WinDLL("user32").AllowSetForegroundWindow(wintypes.DWORD(0xFFFFFFFF))     # que pueda ponerse al frente
+            limite = time.monotonic() + segundos
+            while time.monotonic() < limite:
+                mostrar = k32.OpenEventW(self.MODIFICAR, False, self.nombre + ".mostrar")
+                visto = k32.OpenEventW(self.SINCRONIZAR, False, self.nombre + ".visto")
+                try:
+                    if mostrar and visto:
+                        k32.SetEvent(mostrar)
+                        return k32.WaitForSingleObject(visto, int(max(0.0, limite - time.monotonic()) * 1000)) == 0
+                finally:
+                    for h in (mostrar, visto):
+                        if h:
+                            k32.CloseHandle(h)
+                time.sleep(0.1)
+        except (OSError, AttributeError):
+            pass
+        return False
+
+    def escuchar(self, al_pedirlo, padre: QObject):
+        """al_pedirlo(): cuando otra copia pide que esta se muestre."""
+        if not self._mostrar:
+            return
+        # Se mira con un temporizador: QWinEventNotifier rechaza el identificador del evento en PySide6 6.12
+        # (y con setHandle cierra la app de golpe)
+        k32, mostrar = self._k32(), self._mostrar
+
+        def mirar():
+            if k32.WaitForSingleObject(mostrar, 0) == 0:
+                k32.SetEvent(self._visto)
+                al_pedirlo()
+        self._aviso = QTimer(padre)
+        self._aviso.setInterval(250)
+        self._aviso.timeout.connect(mirar)
+        self._aviso.start()
+
+    def soltar(self):
+        if self._aviso is not None:
+            self._aviso.stop()
+            self._aviso = None
+        for h in (self._mostrar, self._visto, self._mutex):
+            if h:
+                self._k32().CloseHandle(h)
+        self._mutex = self._mostrar = self._visto = None
+
+
+# ─── Espacio libre y carpetas donde mover archivos rompe cosas ──────────────
+
+def espacio_libre(ruta) -> int | None:
+    """Bytes libres donde está (o estará) esa ruta; None si no se puede saber."""
+    p = Path(os.path.abspath(str(ruta)))
+    for candidata in (p, *p.parents):
+        if candidata.exists():
+            try:
+                return shutil.disk_usage(candidata).free
+            except OSError:
+                return None
+    return None
+
+
+def carpetas_del_sistema() -> list[str]:
+    """Las de Windows, los programas y sus datos (AppData)."""
+    e = os.environ
+    datos = [str(Path(e[v]).parent) for v in ("LOCALAPPDATA",) if e.get(v)]
+    return [x for x in [e.get(v) for v in ("SystemRoot", "ProgramFiles", "ProgramFiles(x86)", "ProgramData")] + datos if x]
+
+
+def motivo_carpeta_delicada(carpeta: str, todos=(), a_mover=()) -> str:
+    """
+    Por qué mover archivos de esa carpeta puede romper algo; "" si no se ve ningún problema.
+    todos: los archivos escaneados (para reconocer proyectos y programas); a_mover: los que se moverían.
+    """
+    real = os.path.realpath(carpeta)
+    for sistema in carpetas_del_sistema():
+        if esta_dentro(real, os.path.realpath(sistema)):
+            return f"«{carpeta}» está dentro de «{sistema}», donde Windows y los programas guardan lo que necesitan"
+    for sistema in carpetas_del_sistema():
+        if esta_dentro(os.path.realpath(sistema), real):
+            return f"«{carpeta}» incluye «{sistema}», donde Windows y los programas guardan lo que necesitan"
+    if es_raiz_de_unidad(carpeta):
+        return f"«{carpeta}» es una unidad completa: puede tener programas o proyectos dentro"
+    raiz_escaneada = norm(carpeta)
+    raices: dict[str, tuple[str, str]] = {}     # carpeta → (qué es, cómo se escribe)
+    for ruta in todos:
+        for marca in (".git", "node_modules"):
+            i = ruta.find(os.sep + marca + os.sep)
+            if i > 0:
+                raices.setdefault(norm(ruta[:i]), ("un proyecto de programación", ruta[:i]))
+        nombre = os.path.basename(ruta).lower()
+        if nombre == "pyvenv.cfg":
+            raices.setdefault(norm(os.path.dirname(ruta)), ("un entorno de Python (venv)", os.path.dirname(ruta)))
+        elif nombre.endswith(".dll") and norm(os.path.dirname(ruta)) != raiz_escaneada:
+            # Una .dll suelta en la propia carpeta escaneada (ej. Descargas) no la hace un programa
+            raices.setdefault(norm(os.path.dirname(ruta)), ("un programa", os.path.dirname(ruta)))
+    a_mover = list(a_mover)
+    if any(r.lower().endswith(".dll") for r in a_mover):
+        return "entre esos archivos hay bibliotecas (.dll) que usan los programas"
+    if not raices:
+        return ""
+    vistas: dict[str, str | None] = {}
+
+    def raiz_de(d: str) -> str | None:
+        camino = []
+        while d not in vistas:
+            camino.append(d)
+            padre = os.path.dirname(d)
+            if d in raices or padre == d:
+                vistas[d] = d if d in raices else None
+                break
+            d = padre
+        for x in camino:
+            vistas[x] = vistas[d]
+        return vistas[d]
+    for ruta in a_mover:
+        raiz = raiz_de(norm(os.path.dirname(ruta)))
+        if raiz:
+            que, donde = raices[raiz]
+            return f"entre esos archivos hay algunos de {que} («{donde}»)"
+    return ""
 
 
 def codificacion_consola() -> str:
@@ -1178,7 +1588,7 @@ NOMBRES_CONDA = {"anaconda3": "Anaconda", "anaconda": "Anaconda", "miniconda3": 
 
 def carpeta_escritorio() -> Path:
     """El Escritorio real (también si OneDrive lo movió)."""
-    from PyQt6.QtCore import QStandardPaths
+    from PySide6.QtCore import QStandardPaths
     ruta = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DesktopLocation)
     return Path(ruta) if ruta else Path.home() / "Desktop"
 
@@ -1476,7 +1886,12 @@ class CampoRuta(QLineEdit):
 
 class SelectorRuta(QWidget):
     """Campo de texto + botón Examinar. modo: 'carpeta' | 'archivo' | 'guardar'."""
-    cambiado = pyqtSignal(str)
+    cambiado = Signal(str)
+
+    def ancho_completo(self) -> int:
+        """Lo que necesita para que se lea entero su texto de ejemplo."""
+        texto = self.campo.fontMetrics().horizontalAdvance(self.campo.placeholderText())
+        return texto + 2 * SPACING_MD + SPACING_SM + self.btn.sizeHint().width()
 
     def __init__(self, modo="carpeta", placeholder="", filtro="Todos los archivos (*)", parent=None):
         super().__init__(parent)
@@ -1513,7 +1928,7 @@ class SelectorRuta(QWidget):
 
 class ListaEditable(QWidget):
     """Lista con casillas: agregar (varios separados por coma), quitar, editar con doble clic."""
-    cambiado = pyqtSignal()
+    cambiado = Signal()
 
     def __init__(self, titulo, ayuda="", placeholder="Agregar…", normalizar=None, parent=None):
         super().__init__(parent)
@@ -1521,7 +1936,8 @@ class ListaEditable(QWidget):
         v = QVBoxLayout(self)
         v.setContentsMargins(0, 0, 0, 0)
         v.setSpacing(SPACING_XS)
-        v.addWidget(etiqueta(titulo))
+        if titulo:
+            v.addWidget(etiqueta(titulo))
         if ayuda:
             v.addWidget(etiqueta(ayuda, "suave"))
 
@@ -1622,7 +2038,7 @@ class BarraSesiones(QFrame):
     y se desmarca si deshaces el cambio.
     comparable(estado) quita lo que no cuenta como cambio (ej. los hilos si van en automático).
     """
-    sesion_cargada = pyqtSignal(dict)
+    sesion_cargada = Signal(object)             # «object» y no «dict»: PySide6 vacía los que tienen claves no texto
 
     def __init__(self, config: Config, clave: str, defaults: dict, obtener_estado, parent=None, comparable=None):
         super().__init__(parent)
@@ -1650,18 +2066,14 @@ class BarraSesiones(QFrame):
         self.lbl_mod.setVisible(False)
         fila.addWidget(self.lbl_mod)
         v.addLayout(fila)
-        fila = QHBoxLayout()
-        fila.setSpacing(SPACING_SM)
-        self.btn_guardar = boton("Guardar", tooltip="Sobrescribe la sesión elegida")
-        self.btn_guardar_como = boton("Guardar como…", tooltip="Guarda la configuración actual con un nombre nuevo")
+        self.btn_guardar = boton("Guardar", "fantasma", "Sobrescribe la sesión elegida")
+        self.btn_guardar_como = boton("Guardar como…", "fantasma", "Guarda la configuración actual con un nombre nuevo")
         self.btn_eliminar = boton("Eliminar", "fantasma", "Elimina la sesión elegida")
         self.btn_guardar.clicked.connect(self.guardar)
         self.btn_guardar_como.clicked.connect(self.guardar_como)
         self.btn_eliminar.clicked.connect(self.eliminar)
         for b in (self.btn_guardar, self.btn_guardar_como, self.btn_eliminar):
             fila.addWidget(b)
-        fila.addStretch(1)
-        v.addLayout(fila)
 
     # ─── datos ───
     def _sec(self) -> dict:
@@ -1782,7 +2194,7 @@ class BarraSesiones(QFrame):
 
 class SelectorPython(QWidget):
     """Elegir un venv, un entorno de conda o el Python global."""
-    cambiado = pyqtSignal()
+    cambiado = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -1978,6 +2390,23 @@ class Consola(QPlainTextEdit):
         self._pendiente.append(("fin",))
         self._programar()
 
+    def paintEvent(self, e):
+        super().paintEvent(e)
+        if not self.document().isEmpty():
+            return
+        p = QPainter(self.viewport())       # vacío: un icono y una línea que dicen para qué es
+        r = self.viewport().rect()
+        baja = 28 if r.height() >= 100 else 0       # si no caben los dos, solo el texto
+        if baja:
+            p.setOpacity(0.6)
+            icono("registro").paint(p, r.center().x() - 18, r.center().y() - 40, 36, 36)
+        p.setPen(QColor(COLOR_LOG["suave"]))
+        p.setFont(QApplication.font())
+        p.setOpacity(1)
+        p.drawText(r.adjusted(12, baja, -12, baja), Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap,
+                   "Aquí verás en vivo lo que va haciendo")
+        p.end()
+
     def limpiar(self):
         self._pendiente.clear()
         self.clear()
@@ -2111,9 +2540,9 @@ class Tarea(QThread):
     Los mensajes y el progreso se guardan aquí y la página los recoge cada 100 ms
     (en vez de una señal por línea, que satura la interfaz).
     """
-    listo = pyqtSignal(object)
-    fallo = pyqtSignal(str)
-    cancelado = pyqtSignal()
+    listo = Signal(object)
+    fallo = Signal(str)
+    cancelado = Signal()
 
     def __init__(self, funcion, *args, parent=None):
         super().__init__(parent)
@@ -2158,6 +2587,7 @@ class Tarea(QThread):
 
 class Pagina(QWidget):
     """Formulario a la izquierda (con scroll) + registro y progreso a la derecha."""
+    sin_dialogos = False        # la autoprueba no puede esperar clics
 
     def __init__(self, ventana, titulo: str, descripcion: str):
         super().__init__()
@@ -2235,6 +2665,62 @@ class Pagina(QWidget):
         splitter.setStretchFactor(0, 5)
         splitter.setStretchFactor(1, 6)
         splitter.setSizes([620, 600])
+        self.splitter = splitter
+        splitter.splitterMoved.connect(self._arrastrado)        # solo salta al arrastrarlo
+        self._pulida = False
+
+    # Qué parte del ancho se lleva el registro. Las páginas con el mismo número lo tienen siempre igual de ancho,
+    # para que no brinque al pasar de una a otra; si lo arrastras en una, cambia en las demás de su grupo
+    PARTE_REGISTRO = 0.488
+    ANCHO_REGISTRO = 320        # lo mínimo para que se lea al lado del formulario
+
+    def campos_completos(self) -> list:
+        """Los SelectorRuta en los que tiene que caber entero su texto de ejemplo."""
+        return []
+
+    def ancho_formulario(self) -> int:
+        """Lo mínimo para que en el formulario no se corte nada."""
+        if not self._pulida:                # aún sin mostrarse: sin los estilos mediría de menos
+            for w in self.formulario.findChildren(QWidget):
+                w.ensurePolished()
+            self._pulida = True
+        margenes = 3 * SPACING_MD + 2       # los de la tarjeta y el hueco de la barra de desplazamiento
+        return SPACING_SM + max([self.formulario.minimumSizeHint().width()]
+                                + [margenes + s.ancho_completo() for s in self.campos_completos()])
+
+    def _arrastrado(self, *_):
+        if self.splitter.orientation() == Qt.Orientation.Horizontal:
+            formulario, registro = self.splitter.sizes()
+            self.ventana.partes_registro[self.PARTE_REGISTRO] = registro / max(formulario + registro, 1)
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        self._acomodar()
+        QTimer.singleShot(0, self._acomodar)        # ya con los estilos puestos: antes mediría de menos
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self._acomodar()
+
+    def _acomodar(self):
+        """El formulario nunca queda cortado: si no caben los dos lado a lado, el registro pasa abajo."""
+        if not self.isVisible():
+            return
+        minimo = max(p.ancho_formulario() for _, p in self.ventana.paginas
+                     if getattr(p, "PARTE_REGISTRO", None) == self.PARTE_REGISTRO)
+        util = self.width() - 2 * SPACING_LG - self.splitter.handleWidth()
+        cabe = util >= minimo + self.ANCHO_REGISTRO
+        self.scroll.setMinimumWidth(minimo if cabe else 0)
+        sentido = Qt.Orientation.Horizontal if cabe else Qt.Orientation.Vertical
+        cambia = self.splitter.orientation() != sentido
+        if cambia:
+            self.splitter.setOrientation(sentido)
+        if cabe:
+            parte = self.ventana.partes_registro.get(self.PARTE_REGISTRO, self.PARTE_REGISTRO)
+            registro = max(min(round(util * parte), util - minimo), self.ANCHO_REGISTRO)
+            self.splitter.setSizes([util - registro, registro])
+        elif cambia:
+            self.splitter.setSizes([700, 260])
 
     # ─── helpers para subclases ───
     def agregar_accion(self, b: QPushButton):
@@ -2328,6 +2814,46 @@ class Pagina(QWidget):
 
     def error(self, texto: str):
         QMessageBox.warning(self, APP_NOMBRE, texto)
+
+    def rutas_sin_pisar(self, rutas: list[Path]) -> list[Path] | None:
+        """
+        Dónde guardar sin perder nada: si alguna ya existe, pregunta si se reemplaza, se guarda con otro
+        nombre o se cancela (None). Solo cambia de nombre las que ya existen.
+        """
+        existentes = [r for r in rutas if r.exists()]
+        if self.sin_dialogos or not existentes:
+            return rutas
+        otras = [ruta_libre(r) if r in existentes else r for r in rutas]
+        nuevas = " y ".join(f"«{o.name}»" for r, o in zip(rutas, otras) if r in existentes)
+        caja = QMessageBox(self)
+        caja.setIcon(QMessageBox.Icon.Question)
+        caja.setWindowTitle(APP_NOMBRE)
+        lineas = []
+        for r in existentes:
+            try:
+                lineas.append(f"«{r}»  (del {time.strftime('%d/%m/%Y %H:%M', time.localtime(r.stat().st_mtime))})")
+            except OSError:
+                lineas.append(f"«{r}»")
+        caja.setText("Ya existe:\n" + "\n".join(lineas) + "\n\nSi lo reemplazas, lo que tenía se pierde.")
+        reemplazar = caja.addButton("Reemplazar", QMessageBox.ButtonRole.DestructiveRole)
+        otro = caja.addButton("Guardar con otro nombre", QMessageBox.ButtonRole.AcceptRole)
+        otro.setToolTip(f"Se guardará como {nuevas}")
+        cancelar = caja.addButton("Cancelar", QMessageBox.ButtonRole.RejectRole)
+        caja.setInformativeText(f"Con otro nombre sería {nuevas}.")
+        caja.setDefaultButton(otro)
+        caja.setEscapeButton(cancelar)
+        caja.exec()
+        if caja.clickedButton() is reemplazar:
+            return rutas
+        return otras if caja.clickedButton() is otro else None
+
+
+def mismo_contenido(ruta: Path, texto: str) -> bool:
+    """¿Ese archivo de texto ya dice exactamente eso? (sin contar cómo termina cada línea)"""
+    try:
+        return ruta.read_text(encoding="utf-8") == normalizar_saltos(texto)
+    except (OSError, UnicodeDecodeError):
+        return False
 
 
 def grid_opciones() -> QGridLayout:
@@ -2952,7 +3478,7 @@ class ContadorEscrituras:
 class PaginaCopiar(Pagina):
     # Resultado de la detección de discos, que corre en otro hilo: consultar un disco
     # dormido o una unidad de red puede tardar segundos y congelaría la ventana.
-    discos_detectados = pyqtSignal(dict, int)
+    discos_detectados = Signal(object, int)
 
     def __init__(self, ventana):
         super().__init__(ventana, "Copiar con Robocopy",
@@ -3036,7 +3562,7 @@ class PaginaCopiar(Pagina):
         self.lbl_discos = etiqueta("", "suave")
         self.chk_total = QCheckBox("Calcular el total antes de copiar (para ver % y tiempo restante)")
         self.chk_total.setToolTip("Hace una pasada rápida sin copiar nada (/L) para saber cuántos "
-                                  "archivos y bytes hay que copiar de verdad.")
+                                  "archivos y bytes hay que copiar de verdad. Así también avisa si no caben en el destino.")
         self.chk_simular = QCheckBox("Solo simular (/L): muestra qué haría sin copiar nada")
         self.chk_np = QCheckBox("Ocultar el % de cada archivo (/NP)")
         self.chk_registro = QCheckBox("Guardar el registro completo en un .txt (carpeta «registros»: Acerca de → Abrir registros)")
@@ -3578,6 +4104,12 @@ class PaginaCopiar(Pagina):
                 if extras:
                     texto += f". En el destino hay {extras} que no están en el origen: no se tocan"
             self.consola.agregar(texto + ".", "aviso" if self._borra and extras else "ok")
+        if not self._hay_espacio(self._totales):
+            self.consola.agregar("No se copió nada: cancelaste la copia porque puede no caber.", "aviso")
+            self.estado("Cancelado.")
+            self.salio_bien = False
+            self._fin()
+            return
         if self._borra and not self._confirmar_borrado(self._totales, leer_extras_robocopy(salida)):
             self.consola.agregar(f"No se copió ni se borró nada: cancelaste la copia con {self._borra}.", "aviso")
             self.estado("Cancelado.")
@@ -3585,6 +4117,35 @@ class PaginaCopiar(Pagina):
             self._fin()
             return
         self._arrancar_copia()
+
+    def _hay_espacio(self, totales: dict | None) -> bool:
+        """Compara lo que hay que copiar con lo libre en el destino. False = no cabe y elegiste cancelar."""
+        if not totales or not totales["bytes"]:
+            return True
+        destino = self.destino_efectivo()
+        libre = espacio_libre(destino)
+        if libre is None:
+            return True
+        se_borra = (totales["bytes_extra"] or 0) if self._borra else 0      # /MIR libera eso al ir copiando
+        falta = totales["bytes"] - se_borra - libre
+        if falta <= 0:
+            return True
+        texto = (f"Puede que no quepa: hay que copiar {formatear_bytes(totales['bytes'])} y en el destino quedan "
+                 f"{formatear_bytes(libre)} libres (faltarían {formatear_bytes(falta)}).")
+        self.consola.agregar("⚠ " + texto, "aviso")
+        if self.sin_dialogos:
+            return False
+        caja = QMessageBox(self)
+        caja.setIcon(QMessageBox.Icon.Warning)
+        caja.setWindowTitle(APP_NOMBRE)
+        caja.setText(f"{texto}\n\nDestino: {destino}")
+        caja.setInformativeText("Solo cabría si muchos de esos archivos reemplazan a otros que ya están ahí. Si se "
+                                "llena el disco, la copia se queda a medias.")
+        si = caja.addButton("Copiar de todos modos", QMessageBox.ButtonRole.DestructiveRole)
+        no = caja.addButton("Cancelar", QMessageBox.ButtonRole.RejectRole)
+        caja.setDefaultButton(no)
+        caja.exec()
+        return caja.clickedButton() is si
 
     def _confirmar_borrado(self, resumen: dict | None, extras: list[tuple[str, int]]) -> bool:
         """Antes de que /MIR o /PURGE borren algo del destino: qué se va a borrar y si sigues."""
@@ -3785,18 +4346,152 @@ def tarea_escanear(t: Tarea, origen: str, destino: str) -> dict:
     return dict(por_ext)
 
 
+# Lo último que movió Organizar: una línea JSON por archivo ({"de", "a"}) o carpeta creada ({"c"}), escrita
+# ANTES de mover cada uno. Así se puede deshacer aunque la app se cierre a la mitad.
+DIARIO_MOVIDOS = CARPETA_DATOS / "organizar_deshacer.jsonl"
+
+
+def crear_carpeta(ruta: Path) -> list[Path]:
+    """Crea la carpeta y devuelve las que no existían, de afuera hacia adentro."""
+    nuevas, p = [], ruta
+    while not p.exists() and p.parent != p:
+        nuevas.append(p)
+        p = p.parent
+    ruta.mkdir(parents=True, exist_ok=True)
+    return nuevas[::-1]
+
+
+def leer_diario(diario: Path) -> tuple[dict, list[str], list[dict]] | None:
+    """(datos de esa vez, carpetas creadas, movimientos), o None si no hay nada que deshacer."""
+    datos, carpetas, movidos = {}, [], []
+    try:
+        with open(diario, encoding="utf-8") as fh:
+            for linea in fh:
+                try:
+                    x = json.loads(linea)
+                except ValueError:
+                    continue                    # la última, si la app se cerró mientras la escribía
+                if "de" in x:
+                    movidos.append(x)
+                elif "c" in x:
+                    carpetas.append(x["c"])
+                else:
+                    datos = x
+    except (OSError, UnicodeDecodeError):
+        return None
+    return (datos, carpetas, movidos) if movidos else None
+
+
+def tarea_deshacer(t: Tarea, diario: Path) -> dict:
+    """Devuelve a su sitio lo que movió Organizar la última vez, sin sobrescribir nada."""
+    leido = leer_diario(diario)
+    if leido is None:
+        raise RuntimeError("No hay nada que deshacer.")
+    datos, carpetas, movidos = leido
+    total = len(movidos)
+    t.log(f"Devolviendo {total:,} archivos a donde estaban…", "titulo")
+    ok = perdidos = 0
+    fallidos: list[dict] = []
+    faltan = movidos
+    try:
+        for i, m in enumerate(reversed(movidos), 1):
+            t.revisar()
+            actual, original = Path(m["a"]), Path(m["de"])
+            try:
+                if actual.exists():
+                    vuelve = ruta_libre(original)
+                    vuelve.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.move(str(actual), str(vuelve))
+                    ok += 1
+                    t.log(f"{actual}  →  {vuelve}")
+                    if vuelve != original:
+                        t.log(f"«{original}» ya existía: se devolvió como «{vuelve.name}».", "aviso")
+                elif not original.exists():
+                    perdidos += 1
+                    t.log(f"✗ {actual}: ya no está ahí (lo moviste, renombraste o borraste).", "aviso")
+            except OSError as e:
+                fallidos.append(m)
+                t.log(f"✗ {actual}: {e}", "error")
+            faltan = movidos[:total - i]
+            t.progreso(i, total, f"Devolviendo… {i:,} / {total:,}")
+        for c in reversed(carpetas):                # las que creó Organizar, solo si quedaron vacías
+            try:
+                os.rmdir(c)
+            except OSError:
+                pass
+    finally:
+        pendientes = faltan + fallidos[::-1]        # cancelado o con errores: se puede volver a intentar
+        if pendientes:
+            tmp = diario.with_name(diario.name + ".tmp")
+            with open(tmp, "w", encoding="utf-8") as fh:
+                for x in [datos, *({"c": c} for c in carpetas), *pendientes]:
+                    fh.write(json.dumps(x, ensure_ascii=False) + "\n")
+            os.replace(tmp, diario)
+        else:
+            diario.unlink(missing_ok=True)
+    t.log(f"✓ Devueltos: {ok:,} archivos" + (f" | con errores: {len(fallidos):,}" if fallidos else "")
+          + (f" | ya no estaban: {perdidos:,}" if perdidos else ""), "aviso" if fallidos or perdidos else "ok")
+    return {"ok": ok, "errores": len(fallidos), "perdidos": perdidos}
+
+
 def tarea_organizar(t: Tarea, por_ext: dict, exts: list[str], destino: str,
-                    mover: bool, subcarpetas: bool):
+                    mover: bool, subcarpetas: bool, diario: Path | None = None):
     lista = [(ext, ruta) for ext in exts for ruta in por_ext.get(ext, [])]
     total = len(lista)
     base = Path(destino)
-    base.mkdir(parents=True, exist_ok=True)
+    libre = espacio_libre(base)
+    if libre is not None:
+        # Mover dentro de la misma unidad no ocupa nada; copiar (o mover a otra) sí
+        unidades: dict[str, str] = {}
+
+        def unidad(carpeta: str) -> str:
+            if carpeta not in unidades:
+                unidades[carpeta] = os.path.splitdrive(os.path.realpath(carpeta))[0].lower()
+            return unidades[carpeta]
+        necesarios = 0
+        for _, ruta in lista:
+            t.revisar()
+            if not mover or unidad(os.path.dirname(ruta)) != unidad(str(base)):
+                try:
+                    necesarios += os.path.getsize(ruta)
+                except OSError:
+                    pass
+        if necesarios > libre:
+            raise RuntimeError(f"No cabe: son {formatear_bytes(necesarios)} y en el destino quedan "
+                               f"{formatear_bytes(libre)} libres. No se tocó ningún archivo.")
+    creadas = crear_carpeta(base)
     verbo = "Moviendo" if mover else "Copiando"
     t.log(f"{verbo} {total:,} archivos a «{base}»…", "titulo")
     ok = errores = 0
+    anotar = None
+
+    def apuntar(dato: dict):
+        nonlocal anotar
+        if anotar is None:                      # hasta el primer archivo se conserva lo de la vez anterior
+            diario.parent.mkdir(parents=True, exist_ok=True)
+            anotar = open(diario, "w", encoding="utf-8")
+            apuntar({"fecha": time.strftime("%d/%m/%Y %H:%M"), "destino": str(base)})
+        anotar.write(json.dumps(dato, ensure_ascii=False) + "\n")
+
+    try:
+        ok, errores = _organizar_lista(t, lista, base, mover, subcarpetas, creadas,
+                                       apuntar if mover and diario else None, lambda: anotar and anotar.flush())
+    finally:
+        if anotar is not None:
+            anotar.close()
+    t.log(f"✓ {'Movidos' if mover else 'Copiados'}: {ok:,} archivos"
+          + (f" | con errores: {errores:,}" if errores else ""), "ok" if not errores else "aviso")
+    return {"ok": ok, "errores": errores, "destino": str(base), "mover": mover}
+
+
+def _organizar_lista(t: Tarea, lista: list, base: Path, mover: bool, subcarpetas: bool, creadas: list[Path],
+                     apuntar, vaciar) -> tuple[int, int]:
+    """apuntar(dato) y vaciar(): el diario para deshacer (None si se copia)."""
+    total, verbo = len(lista), "Moviendo" if mover else "Copiando"
+    ok = errores = 0
     for i, (ext, ruta) in enumerate(lista, 1):
         t.revisar()
-        origen = Path(ruta)
+        origen, destino_archivo = Path(ruta), None
         try:
             if not origen.exists():
                 raise FileNotFoundError("ya no existe")
@@ -3804,8 +4499,15 @@ def tarea_organizar(t: Tarea, por_ext: dict, exts: list[str], destino: str,
             if RE_NOMBRE_RESERVADO.fullmatch(nombre):       # «nul», «con»…: Windows no deja crear esa carpeta
                 nombre += "_"
             carpeta = base / nombre if subcarpetas else base
-            carpeta.mkdir(parents=True, exist_ok=True)
-            destino_archivo = ruta_libre(carpeta / origen.name)
+            creadas += crear_carpeta(carpeta)
+            libre = ruta_libre(carpeta / origen.name)
+            if apuntar is not None:             # si no se puede anotar, no se mueve
+                while creadas:
+                    apuntar({"c": str(creadas[0])})
+                    creadas.pop(0)
+                apuntar({"de": str(origen), "a": str(libre)})
+                vaciar()
+            destino_archivo = libre
             if mover:
                 shutil.move(str(origen), str(destino_archivo))
             else:
@@ -3815,10 +4517,13 @@ def tarea_organizar(t: Tarea, por_ext: dict, exts: list[str], destino: str,
         except Exception as e:
             errores += 1
             t.log(f"✗ {origen}: {e}", "error")
+            if destino_archivo is not None and origen.exists():
+                try:                            # la copia a medias (el original sigue en su sitio)
+                    destino_archivo.unlink(missing_ok=True)
+                except OSError:
+                    pass
         t.progreso(i, total, f"{verbo}… {i:,} / {total:,}")
-    t.log(f"✓ {'Movidos' if mover else 'Copiados'}: {ok:,} archivos"
-          + (f" | con errores: {errores:,}" if errores else ""), "ok" if not errores else "aviso")
-    return {"ok": ok, "errores": errores, "destino": str(base), "mover": mover}
+    return ok, errores
 
 
 class PaginaOrganizar(Pagina):
@@ -3840,6 +4545,7 @@ class PaginaOrganizar(Pagina):
                             "Marca las extensiones que quieres mover o copiar.")
         self.tabla = QTableWidget(0, 2)
         self.tabla.setHorizontalHeaderLabels(["EXTENSIÓN", "ARCHIVOS"])
+        self.tabla.horizontalHeader().setDefaultAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         self.tabla.verticalHeader().setVisible(False)
         self.tabla.setAlternatingRowColors(True)
         self.tabla.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
@@ -3871,21 +4577,20 @@ class PaginaOrganizar(Pagina):
         self.destino = SelectorRuta("carpeta", "Predeterminado: <carpeta escaneada>\\Organizado")
         lay.addWidget(self.destino)
         fila = QHBoxLayout()
+        self.rb_copiar = QRadioButton("Copiar (los originales se quedan)")
         self.rb_mover = QRadioButton("Mover")
-        self.rb_copiar = QRadioButton("Copiar")
-        self.rb_mover.setChecked(True)
+        self.rb_copiar.setChecked(True)
         grupo = QButtonGroup(self)
-        grupo.addButton(self.rb_mover)
-        grupo.addButton(self.rb_copiar)
-        fila.addWidget(self.rb_mover)
-        fila.addWidget(self.rb_copiar)
+        for rb in (self.rb_copiar, self.rb_mover):
+            grupo.addButton(rb)
+            fila.addWidget(rb)
         fila.addStretch(1)
         lay.addLayout(fila)
         self.chk_sub = QCheckBox("Crear una subcarpeta por extensión (ej. Organizado\\pdf\\)")
         self.chk_sub.setChecked(True)
         lay.addWidget(self.chk_sub)
         lay.addWidget(etiqueta("Si ya existe un archivo con el mismo nombre se añade _1, _2… "
-                               "(nunca se sobrescribe).", "suave"))
+                               "(nunca se sobrescribe). Lo último que muevas se puede devolver con «Deshacer».", "suave"))
         self.cuerpo.addWidget(card)
         self.cuerpo.addStretch(1)
 
@@ -3895,6 +4600,9 @@ class PaginaOrganizar(Pagina):
         self.btn_organizar.clicked.connect(self.organizar)
         self.agregar_accion(self.btn_escanear)
         self.agregar_accion(self.btn_organizar)
+        self.btn_deshacer = boton("Deshacer", "fantasma", "Devuelve a su sitio los archivos que moviste la última vez")
+        self.btn_deshacer.clicked.connect(self.deshacer)
+        self.agregar_accion(self.btn_deshacer)
 
         ultima = self.config.seccion("organizar").get("origen", "")
         if ultima:
@@ -3938,6 +4646,7 @@ class PaginaOrganizar(Pagina):
         if self.ocupada():
             return
         self.btn_organizar.setEnabled(hay and bool(self._marcadas()))
+        self.btn_deshacer.setEnabled(DIARIO_MOVIDOS.is_file())
         for b in (self.btn_todas, self.btn_ninguna, self.btn_exportar):
             b.setEnabled(hay)
 
@@ -3999,24 +4708,72 @@ class PaginaOrganizar(Pagina):
             self.error("Cambiaste el destino a una carpeta dentro de la escaneada. "
                        "Vuelve a escanear para no incluirla.")
             return
-        mover = self.rb_mover.isChecked()
-        n = sum(len(self._por_ext[e]) for e in exts)
-        verbo = "MOVER" if mover else "COPIAR"
-        r = QMessageBox.question(
-            self, APP_NOMBRE,
-            f"Se van a {verbo} {n:,} archivos ({len(exts)} extensiones) a:\n{destino}\n\n¿Continuar?")
-        if r != QMessageBox.StandardButton.Yes:
+        mover = self._confirmar(exts, destino, self.rb_mover.isChecked())
+        if mover is None:
             return
-        self.lanzar(tarea_organizar, (self._por_ext, exts, destino, mover, self.chk_sub.isChecked()),
+        self.lanzar(tarea_organizar, (self._por_ext, exts, destino, mover, self.chk_sub.isChecked(), DIARIO_MOVIDOS),
                     self._organizado, "Organizando…")
+
+    def _confirmar(self, exts: list[str], destino: str, mover: bool) -> bool | None:
+        """True = mover, False = copiar, None = cancelar. Si mover puede romper algo, lo avisa y sugiere copiar."""
+        n = sum(len(self._por_ext[e]) for e in exts)
+        texto = f"Se van a {{}} {n:,} archivos ({len(exts)} extensiones) a:\n{destino}"
+        motivo = ""
+        if mover:
+            QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+            try:
+                motivo = motivo_carpeta_delicada(self._origen_escaneado, (r for v in self._por_ext.values() for r in v),
+                                                 (r for e in exts for r in self._por_ext[e]))
+            finally:
+                QApplication.restoreOverrideCursor()
+        if not motivo:
+            r = QMessageBox.question(
+                self, APP_NOMBRE, texto.format("MOVER" if mover else "COPIAR")
+                + ("\n\nCon «Deshacer» los puedes devolver a su sitio." if mover else "") + "\n\n¿Continuar?")
+            return mover if r == QMessageBox.StandardButton.Yes else None
+        caja = QMessageBox(self)
+        caja.setIcon(QMessageBox.Icon.Warning)
+        caja.setWindowTitle(APP_NOMBRE)
+        caja.setText(texto.format("MOVER") + f"\n\n⚠ Cuidado: {motivo}. Si los mueves, algo puede dejar de funcionar.")
+        caja.setInformativeText("Lo más seguro es copiarlos: los originales se quedan donde están.")
+        copiar = caja.addButton("Mejor copiar", QMessageBox.ButtonRole.AcceptRole)
+        si = caja.addButton("Mover de todos modos", QMessageBox.ButtonRole.DestructiveRole)
+        cancelar = caja.addButton("Cancelar", QMessageBox.ButtonRole.RejectRole)
+        caja.setDefaultButton(copiar)
+        caja.setEscapeButton(cancelar)
+        caja.exec()
+        return {copiar: False, si: True}.get(caja.clickedButton())
+
+    def deshacer(self):
+        leido = leer_diario(DIARIO_MOVIDOS)
+        if leido is None:
+            DIARIO_MOVIDOS.unlink(missing_ok=True)
+            self.actualizar_acciones()
+            self.error("No hay nada que deshacer.")
+            return
+        datos, _, movidos = leido
+        r = QMessageBox.question(
+            self, APP_NOMBRE, f"Se van a devolver {len(movidos):,} archivos a donde estaban antes de moverlos el "
+                              f"{datos.get('fecha', '?')} a:\n{datos.get('destino', '?')}\n\n¿Continuar?")
+        if r == QMessageBox.StandardButton.Yes:
+            self.lanzar(tarea_deshacer, (DIARIO_MOVIDOS,), self._deshecho, "Devolviendo…")
+
+    def _deshecho(self, res: dict):
+        self.salio_bien = not res["errores"]
+        self.estado(f"Devueltos: {res['ok']:,} archivos"
+                    + (f"; {res['errores']:,} con error (puedes volver a intentarlo)." if res["errores"] else "."))
+        self._olvidar_escaneo("Archivos devueltos. Vuelve a escanear si quieres seguir.")
+
+    def _olvidar_escaneo(self, texto: str):
+        """Los archivos ya no están donde estaban: el escaneo quedó viejo."""
+        self._por_ext = None
+        self.tabla.setRowCount(0)
+        self.lbl_resumen.setText(texto)
 
     def _organizado(self, res: dict):
         self.estado(f"Listo: {res['ok']:,} archivos" + (f", {res['errores']:,} con error." if res["errores"] else "."))
         if res["mover"]:
-            # Los archivos ya no están donde estaban: el escaneo quedó viejo
-            self._por_ext = None
-            self.tabla.setRowCount(0)
-            self.lbl_resumen.setText("Archivos movidos. Vuelve a escanear si quieres seguir.")
+            self._olvidar_escaneo("Archivos movidos («Deshacer» los devuelve). Vuelve a escanear si quieres seguir.")
 
 
 # ═════════════════════════════════════════════════════════════════════════════
@@ -4233,7 +4990,11 @@ class PaginaRutas(Pagina):
         nombre = self.nombre_salida.text().strip() or "lista_archivos.txt"
         if not nombre.lower().endswith(".txt"):
             nombre += ".txt"
-        salida = Path(self.carpeta_salida.texto() or carpeta) / nombre
+        elegida = self.rutas_sin_pisar([Path(self.carpeta_salida.texto() or carpeta) / nombre])
+        if elegida is None:
+            self.estado("Cancelado: no se generó ninguna lista.")
+            return
+        salida = elegida[0]
         cfg = {
             "carpeta": carpeta,
             "salida": str(salida),
@@ -4301,6 +5062,12 @@ def tarea_info(t: Tarea, usa_global: bool, venv: str, conda: bool = False, expor
 
 
 class PaginaEntorno(Pagina):
+    PARTE_REGISTRO = 0.33       # aquí importa menos: el sitio es para el formulario
+    ANCHO_REGISTRO = 260
+
+    def campos_completos(self) -> list:
+        return [self.carpeta_salida]
+
     def __init__(self, ventana):
         super().__init__(ventana, "Info del entorno",
                          "Muestra la versión de Python y de cada librería instalada en un venv "
@@ -4322,7 +5089,7 @@ class PaginaEntorno(Pagina):
         lay.addWidget(self.chk_yml)
         lay.addWidget(etiqueta("CARPETA"))
         self.carpeta_salida = SelectorRuta(
-            "carpeta", "Predeterminado: la carpeta del venv · el Escritorio si es de conda o el Python global")
+            "carpeta", "Predeterminado: la carpeta del venv (el Escritorio si es conda o el global)")
         lay.addWidget(self.carpeta_salida)
         lay.addWidget(etiqueta("NOMBRE"))
         self.nombre_salida = QLineEdit("requirements.txt")
@@ -4353,6 +5120,7 @@ class PaginaEntorno(Pagina):
         lay.addWidget(self.buscar)
         self.tabla = QTableWidget(0, 2)
         self.tabla.setHorizontalHeaderLabels(["PAQUETE", "VERSIÓN"])
+        self.tabla.horizontalHeader().setDefaultAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         self.tabla.verticalHeader().setVisible(False)
         self.tabla.setAlternatingRowColors(True)
         self.tabla.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
@@ -4368,7 +5136,7 @@ class PaginaEntorno(Pagina):
         self.btn_analizar = boton("Analizar", "primario")
         self.btn_analizar.clicked.connect(self.analizar)
         self.btn_guardar = boton("Guardar ahora")
-        self.btn_guardar.clicked.connect(lambda: self.guardar(preguntar=True))
+        self.btn_guardar.clicked.connect(lambda: self.guardar())
         self.agregar_accion(self.btn_analizar)
         self.agregar_accion(self.btn_guardar)
 
@@ -4414,7 +5182,7 @@ class PaginaEntorno(Pagina):
         self._filtrar(self.buscar.text())
         self.estado(f"{len(d['paquetes'])} paquetes encontrados.")
         if self.chk_guardar.isChecked():
-            self.guardar(preguntar=False)
+            self.guardar()
 
     def _filtrar(self, texto: str):
         texto = texto.strip().lower()
@@ -4435,7 +5203,7 @@ class PaginaEntorno(Pagina):
             carpeta = self.carpeta_salida.texto() or d["carpeta_venv"]
         return Path(carpeta) / nombre
 
-    def guardar(self, preguntar: bool):
+    def guardar(self):
         if not self._datos:
             return
         ruta = self._ruta_salida()
@@ -4443,13 +5211,15 @@ class PaginaEntorno(Pagina):
         if self._datos.get("environment_yml"):
             yml = ruta.with_name(f"environment_{nombre_entorno_conda(self._datos['carpeta_venv'])}.yml")
             archivos.append((yml, self._datos["environment_yml"], "conda env export"))
-        existentes = [r for r, _, _ in archivos if r.exists()]
-        if preguntar and existentes:
-            r = QMessageBox.question(self, APP_NOMBRE, "Ya existe:\n" + "\n".join(f"«{x}»" for x in existentes)
-                                     + "\n\n¿Sobrescribir?")
-            if r != QMessageBox.StandardButton.Yes:
-                return
-        for destino, contenido, fuente in archivos:
+        iguales = [r for r, contenido, _ in archivos if mismo_contenido(r, contenido)]
+        for r in iguales:
+            self.consola.agregar(f"✓ {r.name} ya estaba al día en «{r.parent}».", "ok")
+        archivos = [a for a in archivos if a[0] not in iguales]
+        rutas = self.rutas_sin_pisar([a[0] for a in archivos])
+        if rutas is None:
+            self.consola.agregar("No se guardó nada: se queda el archivo que ya tenías.", "aviso")
+            return
+        for destino, (_, contenido, fuente) in zip(rutas, archivos):
             try:
                 destino.parent.mkdir(parents=True, exist_ok=True)
                 with open(destino, "w", encoding="utf-8", newline="\r\n") as fh:
@@ -4630,19 +5400,20 @@ def tarea_licencias(t: Tarea, cfg: dict, solo_listar: bool) -> dict:
         nombre = nombre_con_entorno(nombre, "THIRD_PARTY_NOTICES.txt", entorno)
     else:
         carpeta = cfg["carpeta_salida"] or str(carpeta_venv)
-    salida = Path(carpeta) / nombre
-    salida.parent.mkdir(parents=True, exist_ok=True)
-    with open(salida, "w", encoding="utf-8", newline="\r\n") as fh:
-        fh.write(contenido)
-
     sin_texto = [n for n, _, _, tx in filas if tx.startswith("El paquete no declara")]
-    t.log(f"✓ {salida}: {len(filas)} componentes, {len(contenido) / 1024:.0f} KB.", "ok")
     if sin_texto:
         t.log(f"Sin texto de licencia ({len(sin_texto)}): {', '.join(sin_texto)}", "aviso")
-    return {"salida": str(salida), "total": len(filas)}
+    # Lo guarda la página: si ya existe, antes pregunta
+    return {"salida": str(Path(carpeta) / nombre), "contenido": contenido, "total": len(filas)}
 
 
 class PaginaLicencias(Pagina):
+    PARTE_REGISTRO = 0.33       # aquí importa menos: el sitio es para el formulario
+    ANCHO_REGISTRO = 260
+
+    def campos_completos(self) -> list:
+        return [self.carpeta_salida]
+
     def __init__(self, ventana):
         super().__init__(ventana, "Licencias de terceros",
                          "Genera un THIRD_PARTY_NOTICES.txt con la licencia completa de cada librería "
@@ -4664,7 +5435,7 @@ class PaginaLicencias(Pagina):
         lay.addWidget(self.txt_app)
         lay.addWidget(etiqueta("CARPETA DE SALIDA"))
         self.carpeta_salida = SelectorRuta(
-            "carpeta", "Predeterminado: la carpeta del venv · el Escritorio si es de conda o el Python global")
+            "carpeta", "Predeterminado: la carpeta del venv (el Escritorio si es conda o el global)")
         lay.addWidget(self.carpeta_salida)
         lay.addWidget(etiqueta("NOMBRE DEL ARCHIVO"))
         self.nombre_salida = QLineEdit()
@@ -4790,9 +5561,34 @@ class PaginaLicencias(Pagina):
                     "Listando…" if solo_listar else "Generando documento…")
 
     def _listo(self, res: dict):
-        if res.get("salida"):
-            self._ultima_salida = res["salida"]
+        if res.get("salida") and not self._guardar(Path(res["salida"]), res["contenido"], res["total"]):
+            return
         self.estado(f"Listo: {res['total']} componentes.")
+
+    def _guardar(self, salida: Path, contenido: str, total: int) -> bool:
+        if mismo_contenido(salida, contenido):
+            self._ultima_salida = str(salida)
+            self.consola.agregar(f"✓ {salida} ya estaba al día: {total} componentes.", "ok")
+            return True
+        elegida = self.rutas_sin_pisar([salida])
+        if elegida is None:
+            self.salio_bien = False
+            self.barra.setRange(0, 1)
+            self.barra.setValue(0)
+            self.consola.agregar(f"No se guardó: se queda el «{salida.name}» que ya tenías.", "aviso")
+            self.estado("Cancelado: no se guardó el documento.")
+            return False
+        salida = elegida[0]
+        try:
+            salida.parent.mkdir(parents=True, exist_ok=True)
+            with open(salida, "w", encoding="utf-8", newline="\r\n") as fh:
+                fh.write(contenido)
+        except OSError as e:
+            self._fallo(f"No se pudo guardar «{salida}»: {e}")
+            return False
+        self._ultima_salida = str(salida)
+        self.consola.agregar(f"✓ {salida}: {total} componentes, {len(contenido) / 1024:.0f} KB.", "ok")
+        return True
 
 
 # ═════════════════════════════════════════════════════════════════════════════
@@ -5072,6 +5868,8 @@ CODIGOS_WINGET = {
                           "inspeccionando tus conexiones HTTPS (en la tarjeta «Seguridad» puedes permitirlo)."),
     0x8A15005F: ("error", "El instalador pide la carpeta de instalación (--location) y no se pudo averiguar: "
                           "actualízalo desde el propio programa."),
+    0x8A15007D: ("error", "Es un programa portable instalado solo para tu usuario y winget no lo actualiza con permisos "
+                          "de administrador: abre la app normal (sin administrador) y actualízalo ahí."),
     0x8A150101: ("error", "El programa está abierto: ciérralo y vuelve a intentarlo."),
     0x8A150102: ("error", "Hay otra instalación en curso; espera a que termine."),
     0x8A150103: ("error", "Un archivo del programa está en uso."),
@@ -5097,6 +5895,101 @@ CODIGOS_WINGET = {
 }
 
 
+CODIGO_SHA_DISTINTO = 0x8A150011
+
+# Lo que se lee en las columnas VERIFICACIÓN y ESTADO: ahí no cabe el mensaje entero, que sale al pasar el ratón, en
+# los detalles y en el reporte. Cuenta la primera que encaje.
+LARGO_TEXTO_CORTO = 24
+TEXTOS_CORTOS = tuple((re.compile(patron, re.I | re.S), corto) for patron, corto in (
+    # Omitidos y en cola
+    (r"^no pasó la verificación|^omitido: no pasó", "Omitido"),
+    (r"^omitido: (estaba|.*en uso)", "Omitido: abierto"),
+    (r"^omitido.*conda", "Omitido: es de conda"),
+    (r"^omitido.*desinstal", "Omitido: lo desinstala"),
+    (r"^omitido.*winget|^omitido: está instalado como", "Omitido: no con winget"),
+    (r"^omitido|^detenido", "Omitido"),
+    (r"^no se ejecutó", "No se ejecutó"),
+    (r"^en cola · no pasó", "Se omitirá"),
+    (r"^en cola · ", "En cola, listo"),
+    (r"^preparando: descargando (\d+ %)", r"Descargando \1"),
+    (r"^preparando", "Preparando…"),
+    # Terminaron
+    (r"^se desinstaló", "¡Se desinstaló!"),
+    (r"reinicia el equipo para terminar|reinició \(o reiniciará\)", "Falta reiniciar"),
+    (r"^actualizado a .*otra más nueva", "Actualizado, hay otra"),
+    (r"^actualizado", "Actualizado"),
+    (r"^edge ya está al día", "Ya está al día"),
+    (r"^winget terminó bien, pero", "Sigue igual"),
+    (r"^su actualizador dice que terminó", "Reinicia Edge"),
+    (r"^quedó a medias", "Quedó a medias"),
+    (r"^tiempo agotado", "Tiempo agotado"),
+    (r"^cancelado", "Cancelado"),
+    # Verificación
+    (r"no coincide con el que publica github", "Distinto al de GitHub"),
+    (r"sha256.*no coincide", "SHA256 distinto"),
+    (r"no trae sha256", "Sin SHA256"),
+    (r"sin https", "Sin HTTPS"),
+    (r"certificado del servidor", "Conexión inspeccionada"),
+    (r"^firma válida|^firma del paquete msix válida|^dentro del comprimido: ", "Verificado"),
+    (r"la firma .*(no es válida|no corresponde)", "Firma no válida"),
+    (r"no confiable", "Firma dudosa"),
+    (r"no se pudo revisar la firma", "Firma sin revisar"),
+    (r"^sin firma", "Sin firma"),
+    (r"ya no está en la release", "Ya no está en GitHub"),
+    (r"distribución de conda", "Es de conda"),
+    (r"desinstala primero", "Desinstala antes"),
+    (r"^está instalado como|^edge se instaló con", "No con winget"),
+    # Por qué falló
+    (r"sin administrador\) y actualízalo", "Ábrela sin admin."),
+    (r"permisos de administrador\.|necesita permisos de administrador|pidió permisos", "Pide administrador"),
+    (r"falta el actualizador de edge", "Falta su actualizador"),
+    (r"no se encontró el instalador descargado", "No se descargó"),
+    (r"sin conexión a internet", "Sin internet"),
+    (r"disco está lleno", "Disco lleno"),
+    (r"no se pudo descargar", "No se descargó"),
+    (r"^no hay un instalador compatible|no es compatible con el paquete", "No es compatible"),
+    (r"no se encontró el paquete", "No está en winget"),
+    (r"comprobación de seguridad del antivirus", "Lo paró el antivirus"),
+    (r"^no se aceptaron los acuerdos", "Acuerdos sin aceptar"),
+    (r"pide la carpeta de instalación", "Pide la carpeta"),
+    (r"otra instalación en curso", "Hay otra instalándose"),
+    (r"programa está abierto|en uso|está usando el programa", "Está abierto"),
+    (r"dependencia", "Falta una dependencia"),
+    (r"no hay memoria", "Falta memoria"),
+    (r"^falló: reinicia", "Reinicia y reintenta"),
+    (r"directiva del sistema", "Lo bloquea Windows"),
+    (r"parámetro no válido", "Parámetro no válido"),
+    (r"no permite actualizar", "Hay que reinstalarlo"),
+    (r"^no hay una actualización aplicable", "No aplica aquí"),
+    (r"ya hay una versión más nueva", "Tienes una más nueva"),
+    (r"ya hay otra versión instalada", "Hay otra versión"),
+    (r"no se pudo ejecutar winget", "No abrió winget"),
+    (r"winget terminó con el código (0x\w+)", r"Código \1"),
+    (r"instalador (del programa terminó con error|falló)|actualizador de edge no pudo", "Falló el instalador"),
+))
+
+
+def texto_corto(texto: str) -> str:
+    """El mensaje en dos o tres palabras; si es uno que no se conoce, hasta su primera pausa."""
+    texto = (texto or "").strip(" ¡!")
+    for patron, corto in TEXTOS_CORTOS:
+        m = patron.search(texto)
+        if m:
+            return m.expand(corto)
+    return re.split(r"[:;(]|[.,] |\.$", texto, maxsplit=1)[0].strip() or texto
+
+
+def verificacion_corta(v: dict) -> str:
+    """Lo mismo para la columna VERIFICACIÓN: lo peor que se encontró, y cuántos avisos más hay."""
+    if v["tipo"] == "ok":
+        return "Verificado"
+    peores = [x for x in v.get("partes") or [(v["tipo"], v["texto"])] if x[0] == v["tipo"]] or [(v["tipo"], v["texto"])]
+    return texto_corto(peores[0][1]) + (f" (+{len(peores) - 1})" if len(peores) > 1 else "")
+
+
+def ayuda_larga(texto: str) -> str:
+    """Un mensaje largo para setToolTip: Qt solo parte en renglones los que tienen formato."""
+    return "<qt>" + html.escape(texto).replace("\n", "<br>") + "</qt>"
 RE_SALIDA_INSTALADOR = re.compile(r"(c[oó]digo de salida|exit code)\s*:?\s*(-?\d+)", re.I)
 
 
@@ -5477,15 +6370,22 @@ def manifiesto_instalador(id_: str, version: str) -> dict | None:
     base = (f"https://raw.githubusercontent.com/microsoft/winget-pkgs/master/manifests/{id_[0].lower()}/"
             f"{ruta}/{urllib.parse.quote(version)}/")
     for archivo in (f"{id_}.installer.yaml", f"{id_}.yaml"):
-        try:
-            pedido = urllib.request.Request(base + urllib.parse.quote(archivo),
-                                            headers={"User-Agent": f"{APP_ID}/{APP_VERSION}"})
-            with urllib.request.urlopen(pedido, timeout=15) as r:
-                resultado = leer_manifiesto_instalador(r.read().decode("utf-8", errors="replace"))
-        except urllib.error.HTTPError as e:
-            if e.code == 404:
-                continue
-            raise
+        pedido = urllib.request.Request(base + urllib.parse.quote(archivo),
+                                        headers={"User-Agent": f"{APP_ID}/{APP_VERSION}"})
+        resultado = None
+        for espera in (1, 3, None):             # GitHub a veces responde 503 y al momento ya va bien
+            try:
+                with urllib.request.urlopen(pedido, timeout=15) as r:
+                    resultado = leer_manifiesto_instalador(r.read().decode("utf-8", errors="replace"))
+                break
+            except urllib.error.HTTPError as e:
+                if e.code == 404:
+                    break
+                if e.code < 500 or espera is None:
+                    raise
+                time.sleep(espera)
+        if resultado is None:
+            continue
         _CACHE_MANIFIESTOS[clave] = resultado
         return resultado
     _CACHE_MANIFIESTOS[clave] = None
@@ -5661,6 +6561,104 @@ def script_iniciar_servicios(nombres: list[str]) -> str:
             "'" + MARCA_JSON + "' + (ConvertTo-Json -InputObject $r -Compress)")
 
 
+# Un MSI puede ir «para todos los usuarios» o «solo para mi usuario». Si el nuevo trae lo segundo de fábrica y
+# el que tienes está para todos, Windows Installer se niega (1603): hay que pasarle ALLUSERS=1.
+CODIGOS_MSI_FALLO = (0x8A150049, 0x8A150006)
+RE_RUTA_LOG = re.compile(r"[A-Za-z]:\\[^\r\n\"<>|?*]+?\.log\b", re.I)
+RE_MSI_POR_USUARIO = re.compile(r"^Property\(S\): MSIINSTALLPERUSER = 1\s*$", re.M)
+
+
+def registro_del_instalador(texto_winget: str, id_: str, version: str) -> str:
+    """El registro que dejó el MSI: winget dice dónde está al fallar; si no, el último de ese paquete."""
+    rutas = [Path(x) for x in RE_RUTA_LOG.findall(texto_winget or "")]
+    if not any(r.is_file() for r in rutas):
+        carpeta = (Path(os.environ.get("LOCALAPPDATA") or "") / "Packages" / "Microsoft.DesktopAppInstaller_8wekyb3d8bbwe"
+                   / "LocalState" / "DiagOutputDir")
+        try:
+            rutas = [f for f in carpeta.iterdir() if f.name.lower().startswith(f"{id_}.{version}-".lower())]
+            rutas.sort(key=lambda f: f.stat().st_mtime)
+        except OSError:
+            rutas = []
+    for ruta in reversed(rutas):
+        try:
+            datos = ruta.read_bytes()[-20_000_000:]
+            return datos.decode("utf-16" if datos[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8", errors="replace")
+        except OSError:
+            continue
+    return ""
+
+
+def msi_se_nego_por_usuario(r: ResultadoProceso, p: dict, v: dict) -> bool:
+    """¿Falló porque el MSI nuevo iba «solo para mi usuario» y el programa está instalado para todos?"""
+    if r.codigo not in CODIGOS_MSI_FALLO or r.abortado or r.tiempo_agotado:
+        return False
+    if (p.get("instalado") or {}).get("ambito") != "machine" or tipo_base(v.get("tipo_instalador")) not in ("msi", "wix"):
+        return False
+    return bool(RE_MSI_POR_USUARIO.search(registro_del_instalador(r.texto, p["id"], p["disponible"]).replace("\r\n", "\n")))
+
+
+# Los portables instalados para tu usuario (ej. FFmpeg) no se actualizan desde un programa con permisos de
+# administrador: winget se niega. El Explorador corre sin ellos y puede lanzar winget por la app.
+CODIGO_PORTABLE_ADMIN = 0x8A15007D
+ESPERA_EXPLORADOR = 30      # segundos para que el Explorador empiece
+
+
+def carpeta_para_explorador() -> Path:
+    """
+    Una carpeta temporal que también se puede leer sin permisos de administrador. mkdtemp la hace privada del
+    dueño y, si la app corre como administrador, el dueño es «Administradores»: el Explorador no podía entrar.
+    """
+    carpeta = Path(tempfile.gettempdir()) / f"utilidades_sin_admin_{os.urandom(8).hex()}"
+    carpeta.mkdir()                 # sin modo: hereda los permisos de %TEMP%
+    return carpeta
+
+
+def orden_sin_admin(winget: str, args: list[str], carpeta: Path) -> str:
+    """El .cmd que abre el Explorador: corre winget y deja su salida y, al final, su código."""
+    partes = [winget] + list(args)
+    if any(re.search(r'["%\r\n]', x) for x in partes + [str(carpeta)]):
+        raise ValueError("un argumento lleva comillas o %")
+    # Entre comillas, para que un «&» sea texto. «call»: el winget simulado de las pruebas es otro .cmd
+    orden = ("call " if winget.lower().endswith((".cmd", ".bat")) else "") + " ".join(f'"{x}"' for x in partes)
+    return (f"@echo off\r\nchcp 65001 >nul\r\n{orden} > \"{carpeta}\\salida.txt\" 2>&1\r\n"
+            f"> \"{carpeta}\\codigo.tmp\" echo %errorlevel%\r\n"
+            f"move /y \"{carpeta}\\codigo.tmp\" \"{carpeta}\\codigo.txt\" >nul\r\n")
+
+
+def script_sin_admin(carpeta: Path, privada: Path, espera: int = ESPERA_EXPLORADOR) -> str:
+    """
+    Le pide al Explorador (el escritorio) que abra orden.cmd, repite lo que winget va escribiendo y termina con
+    su mismo código. Si no empieza a tiempo, termina con el código del que venía. Se le pide desde otro hilo: si el
+    Explorador se queda con un aviso abierto, esa llamada no vuelve. privada: donde se apunta a quién cortar, fuera
+    del alcance de lo que corre sin permisos.
+    """
+    return (f"$c = {ps_texto(str(carpeta))}; $no = {CODIGO_PORTABLE_ADMIN - (1 << 32)}; "
+            f"$apunte = {ps_texto(str(privada / 'pid.txt'))}; "
+            "$sal = Join-Path $c 'salida.txt'; $cod = Join-Path $c 'codigo.txt'; $n = 0; $t = Get-Date; $id = $null; "
+            "$rs = [RunspaceFactory]::CreateRunspace(); $rs.ApartmentState = 'STA'; $rs.Open(); "
+            "$p = [PowerShell]::Create(); $p.Runspace = $rs; "
+            "[void]$p.AddScript({ param($f, $c) $h = 0; "
+            "$d = (New-Object -ComObject Shell.Application).Windows().FindWindowSW(0, 0, 8, [ref]$h, 1); "
+            "$d.Document.Application.ShellExecute($f, '', $c, 'open', 0) })"
+            ".AddArgument((Join-Path $c 'orden.cmd')).AddArgument($c); [void]$p.BeginInvoke(); "
+            "while ($true) { $fin = Test-Path -LiteralPath $cod; "
+            "if (Test-Path -LiteralPath $sal) { "
+            "if (-not $id -and -not $fin) { $id = Get-CimInstance Win32_Process -Filter \"Name='cmd.exe'\" "
+            "-ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -and $_.CommandLine.Contains($c) } | "
+            "Select-Object -First 1 -ExpandProperty ProcessId; "
+            "if ($id) { [IO.File]::WriteAllText($apunte, [string]$id) } }; "
+            "$fs = [IO.File]::Open($sal, 'Open', 'Read', 'ReadWrite'); "
+            "[void]$fs.Seek($n, 'Begin'); $sr = New-Object IO.StreamReader($fs, [Text.Encoding]::UTF8); "
+            "$x = $sr.ReadToEnd(); $n = $fs.Position; $sr.Dispose(); if ($x) { [Console]::Out.Write($x) } } "
+            "else { $mal = $p.InvocationStateInfo.State -eq 'Failed'; "
+            f"if ($mal -or ((Get-Date) - $t).TotalSeconds -gt {espera}) {{ "
+            "$por = if ($mal) { $p.InvocationStateInfo.Reason.Message } else { "
+            f"'no respondió en {espera} segundos' }}; "
+            "[Console]::Out.WriteLine('El Explorador de Windows no lo pudo abrir: ' + $por); [Environment]::Exit($no) } }; "
+            "if ($fin) { break }; Start-Sleep -Milliseconds 300 }; "
+            "[Environment]::Exit([int](Get-Content -LiteralPath $cod -TotalCount 1))")
+
+
 # Tipos de instalador: winget no puede pasar un programa de MSIX (Store) a MSI/EXE ni al revés.
 # Entre EXE y MSI a veces sí puede (7-Zip figura como EXE y se actualiza con su MSI), así que eso no se avisa.
 TIPOS_MSIX = {"msix", "appx"}
@@ -5695,6 +6693,251 @@ def motivo_no_aplicable(categoria: str | None, tipo: str | None, id_: str, segur
     else:
         consejo = "Actualízalo desde el propio programa o la web del fabricante, o ignóralo aquí."
     return f"{texto} {consejo}"
+
+
+URL_ACTUALIZAR_EDGE = "edge://settings/help"
+MOTIVO_EDGE = ("Edge se instaló con su propio instalador (EXE) y winget solo ofrece el MSI para empresas, así que "
+               "winget no puede actualizarlo. El botón de su fila usa el actualizador del propio Edge, el mismo de "
+               f"{URL_ACTUALIZAR_EDGE}.")
+# El actualizador de Edge (Microsoft Edge Update) se maneja con su interfaz «bajo demanda», la que usa la página
+# edge://settings/help: solo toca Edge, lo instala su servicio de Windows (sin cerrar Edge) y dice cómo terminó.
+# La orden «MicrosoftEdgeUpdate.exe /ua» no sirve: actualiza todo lo de Edge, casi siempre se salta la búsqueda
+# («not needed at this time»), sin administrador no hace nada y aun así termina con código 0.
+EDGE_APPID = "{56EB18F8-B008-4CBD-B6D2-8C97FE7E9062}"
+EDGE_INSTALADO, EDGE_AL_DIA, EDGE_ERROR = 14, 16, 17       # estados finales (4 = hay versión nueva)
+LIMITE_EDGE = 20 * 60
+
+
+def script_edge() -> str:
+    """Busca e instala la versión nueva de Edge con su actualizador; al final escribe el resultado en JSON."""
+    return (
+        "$ErrorActionPreference = 'Stop'; $r = [ordered]@{ Estado = 0; Disponible = ''; Codigo = ''; Mensaje = '' }; "
+        "function Esperar($fines, $segundos) { "
+        "$t = [Diagnostics.Stopwatch]::StartNew(); $antes = 0; "
+        "while ($true) { $e = $app.currentState; $n = [int]$e.stateValue; "
+        "if ($e.availableVersion) { $r.Disponible = [string]$e.availableVersion }; "
+        "if ($n -eq 7 -and $e.totalBytesToDownload -gt 0) { "
+        "'█ {0} KB / {1} KB' -f [int64]($e.bytesDownloaded / 1KB), [int64]($e.totalBytesToDownload / 1KB) } "
+        "elseif ($n -eq 13 -and $antes -ne 13) { 'Iniciando la instalación de Edge…' }; "
+        "$antes = $n; $r.Estado = $n; "
+        "if ($fines -contains $n) { $r.Codigo = '0x{0:X8}' -f [int]$e.errorCode; "
+        "$r.Mensaje = [string]$e.completionMessage; return }; "
+        "if ($t.Elapsed.TotalSeconds -gt $segundos) { $r.Mensaje = 'no respondió a tiempo'; return }; "
+        "Start-Sleep -Milliseconds 300 } }; "
+        "try { $web = New-Object -ComObject 'MicrosoftEdgeUpdate.Update3WebMachine'; "
+        "$lote = $web.createAppBundleWeb(); $lote.initialize(); "
+        f"$lote.createInstalledApp({ps_texto(EDGE_APPID)}); $app = $lote.appWeb(0); "
+        f"$lote.checkForUpdate(); Esperar @(4, {EDGE_AL_DIA}, {EDGE_ERROR}) 90; "
+        "if ($r.Estado -eq 4) { ('Versión nueva: ' + $r.Disponible); $lote.install(); "
+        f"Esperar @({EDGE_INSTALADO}, {EDGE_AL_DIA}, {EDGE_ERROR}) {LIMITE_EDGE - 120} }} "
+        "} catch { $b = $_.Exception.GetBaseException(); $r.Estado = -1; "
+        "$r.Codigo = '0x{0:X8}' -f $b.HResult; $r.Mensaje = [string]$b.Message }; "
+        "'" + MARCA_JSON + "' + ($r | ConvertTo-Json -Compress)")
+
+
+def version_edge() -> str:
+    """La versión de Edge instalada, según su actualizador («» si no se sabe)."""
+    if not ES_WINDOWS:
+        return ""
+    import winreg
+    try:
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, rf"SOFTWARE\Microsoft\EdgeUpdate\Clients\{EDGE_APPID}", 0,
+                            winreg.KEY_READ | winreg.KEY_WOW64_32KEY) as k:
+            return str(winreg.QueryValueEx(k, "pv")[0])
+    except OSError:
+        return ""
+
+
+def interpretar_edge(datos: dict | None, antes: str, ahora: str) -> tuple[str, str]:
+    """(tipo, explicación) de lo que respondió el actualizador. Solo es «ok» si la versión instalada lo confirma."""
+    d = datos or {}
+    estado, codigo = d.get("Estado"), str(d.get("Codigo") or "")
+    if estado == EDGE_AL_DIA:
+        return "ok", f"Edge ya está al día ({ahora})" if ahora else "Edge ya está al día"
+    if estado == EDGE_INSTALADO:
+        if ahora and ahora != antes:
+            return "ok", f"Actualizado a {ahora}. Si Edge está abierto, reinícialo para usarla"
+        return "aviso", "Su actualizador dice que terminó, pero la versión no cambió: reinicia Edge y vuelve a buscar"
+    if codigo.upper() == "0X80070005":
+        return "error", "El actualizador de Edge pidió permisos de administrador."
+    if codigo.upper() == "0X80040154":
+        return "error", "En este equipo falta el actualizador de Edge (Microsoft Edge Update)."
+    detalle = " · ".join(x for x in (str(d.get("Mensaje") or "").strip(), codigo if codigo != "0x00000000" else "") if x)
+    return "error", "El actualizador de Edge no pudo terminar" + (f": {detalle}" if detalle else ".")
+
+
+def motivo_a_mano(id_: str) -> str | None:
+    """Por qué winget no puede con este programa aunque lo liste (se actualiza desde el propio programa)."""
+    return MOTIVO_EDGE if id_.lower() == "microsoft.edge" and edge_instalado_por_exe() else None
+
+
+def edge_instalado_por_exe() -> bool:
+    """El Edge normal (el que trae Windows). El MSI de empresas no deja visible esta entrada en el registro."""
+    if not ES_WINDOWS:
+        return False
+    import winreg
+    for vista in (winreg.KEY_WOW64_32KEY, winreg.KEY_WOW64_64KEY):
+        try:
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE,
+                                r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Microsoft Edge", 0,
+                                winreg.KEY_READ | vista) as k:
+                try:
+                    return winreg.QueryValueEx(k, "SystemComponent")[0] != 1
+                except OSError:
+                    return True
+        except OSError:
+            continue
+    return False
+
+
+def ruta_edge() -> str | None:
+    import winreg
+    try:
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE,
+                            r"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\msedge.exe") as k:
+            return winreg.QueryValueEx(k, "")[0].strip('"')
+    except OSError:
+        return None
+
+
+def abrir_edge(*args: str) -> bool:
+    """Una ventana de Edge; sin argumentos, en una pestaña nueva y con el cursor en la barra de direcciones."""
+    exe = ruta_edge()
+    if exe is None:
+        return False
+    try:
+        subprocess.Popen([exe, *args], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL, cwd=os.path.dirname(exe))
+        return True
+    except OSError:
+        return False
+
+
+def ventana_al_frente() -> tuple[int, str, str]:
+    """(ventana, ruta de su programa, título) de la ventana que recibe el teclado ahora mismo."""
+    import ctypes
+    from ctypes import wintypes
+    u32 = ctypes.WinDLL("user32")
+    u32.GetForegroundWindow.restype = wintypes.HWND
+    return datos_de_ventana(u32.GetForegroundWindow() or 0)
+
+
+def datos_de_ventana(ventana: int) -> tuple[int, str, str]:
+    import ctypes
+    from ctypes import wintypes
+    if not ventana:
+        return 0, "", ""
+    u32, k32 = ctypes.WinDLL("user32"), ctypes.WinDLL("kernel32")
+    k32.OpenProcess.restype = wintypes.HANDLE
+    pid, titulo = wintypes.DWORD(), ctypes.create_unicode_buffer(512)
+    u32.GetWindowThreadProcessId(wintypes.HWND(ventana), ctypes.byref(pid))
+    u32.GetWindowTextW(wintypes.HWND(ventana), titulo, 512)
+    ruta, proceso = "", k32.OpenProcess(0x1000, False, pid.value)       # PROCESS_QUERY_LIMITED_INFORMATION
+    if proceso:
+        texto, largo = ctypes.create_unicode_buffer(1024), wintypes.DWORD(1024)
+        if k32.QueryFullProcessImageNameW(wintypes.HANDLE(proceso), 0, texto, ctypes.byref(largo)):
+            ruta = texto.value
+        k32.CloseHandle(wintypes.HANDLE(proceso))
+    return ventana, ruta, titulo.value
+
+
+def ventanas_en_blanco(exe: str) -> set[int]:
+    """Las ventanas de Edge que se ven y están en about:blank."""
+    import ctypes
+    from ctypes import wintypes
+    u32, lista = ctypes.WinDLL("user32"), set()
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def ver(ventana, _):
+        if u32.IsWindowVisible(wintypes.HWND(ventana)):
+            _, ruta, titulo = datos_de_ventana(ventana)
+            if titulo.startswith(PAGINA_EN_BLANCO) and os.path.normcase(ruta) == os.path.normcase(exe):
+                lista.add(ventana)
+        return True
+    u32.EnumWindows(ver, 0)
+    return lista
+
+
+def traer_al_frente(ventana: int):
+    import ctypes
+    from ctypes import wintypes
+    ctypes.WinDLL("user32").SetForegroundWindow(wintypes.HWND(ventana))
+
+
+def pulsar_teclas(*teclas: int) -> bool:
+    """Pulsa las teclas juntas (ej. Ctrl+V) y las suelta al revés. Van a la ventana que esté al frente."""
+    import ctypes
+    from ctypes import wintypes
+
+    class KEYBDINPUT(ctypes.Structure):
+        _fields_ = [("wVk", wintypes.WORD), ("wScan", wintypes.WORD), ("dwFlags", wintypes.DWORD),
+                    ("time", wintypes.DWORD), ("dwExtraInfo", ctypes.c_size_t)]
+
+    class UNION(ctypes.Union):                      # del tamaño del mayor de sus miembros (MOUSEINPUT)
+        _fields_ = [("ki", KEYBDINPUT), ("relleno", ctypes.c_byte * (32 if ctypes.sizeof(ctypes.c_void_p) == 8 else 24))]
+
+    class INPUT(ctypes.Structure):
+        _fields_ = [("type", wintypes.DWORD), ("u", UNION)]
+    pasos = [(k, 0) for k in teclas] + [(k, 2) for k in reversed(teclas)]       # 2 = soltar
+    lista = (INPUT * len(pasos))()
+    for x, (tecla, accion) in zip(lista, pasos):
+        x.type, x.u.ki = 1, KEYBDINPUT(tecla, 0, accion, 0, 0)
+    return ctypes.WinDLL("user32").SendInput(len(pasos), lista, ctypes.sizeof(INPUT)) == len(pasos)
+
+
+def modificador_pulsado() -> bool:
+    """¿Está pulsada Mayús, Ctrl, Alt o Windows? (con una de ellas, Ctrl+V sería otro atajo)"""
+    import ctypes
+    estado = ctypes.WinDLL("user32").GetAsyncKeyState
+    return any(estado(k) & 0x8000 for k in (0x10, 0x11, 0x12, 0x5B, 0x5C))
+
+
+PAGINA_EN_BLANCO = "about:blank"
+
+
+def abrir_pagina_en_edge(args: tuple[str, ...] = (), segundos: float = 12) -> str:
+    """
+    Edge no deja que otro programa le abra sus páginas internas, pero sí que se peguen en su barra: abre una ventana
+    nueva de Edge en blanco, pega ahí la dirección (ya copiada en el portapapeles) y pulsa Entrar. Antes de cada tecla
+    comprueba que esa misma ventana siga al frente: nunca escribe en otra.
+    Devuelve «ok», «sin_edge», «sin_foco» (no pulsó nada, o te cambiaste de ventana) o «sin_confirmar».
+    """
+    exe = ruta_edge()
+    if exe is None:
+        return "sin_edge"
+    tuyas = ventanas_en_blanco(exe)                 # las que ya tenías abiertas: esas no se tocan
+    if not abrir_edge(*args, "--new-window", PAGINA_EN_BLANCO):
+        return "sin_edge"
+    limite = time.monotonic() + segundos
+    while not (nueva := ventanas_en_blanco(exe) - tuyas):
+        if time.monotonic() > limite:
+            return "sin_foco"
+        time.sleep(0.1)
+    ventana = nueva.pop()
+    intentos = 0
+    while ventana_al_frente()[0] != ventana:        # como administrador, Edge puede abrirse detrás de la app
+        if time.monotonic() > limite:
+            return "sin_foco"
+        intentos += 1
+        if intentos % 5 == 0:
+            traer_al_frente(ventana)
+        time.sleep(0.1)
+    time.sleep(0.6)                                 # que termine de dibujarse y atienda el teclado
+    while modificador_pulsado():
+        if time.monotonic() > limite:
+            return "sin_foco"
+        time.sleep(0.05)
+    for teclas in ((0x11, 0x4C), (0x11, 0x56), (0x0D,)):        # Ctrl+L (barra de direcciones), Ctrl+V, Entrar
+        if ventana_al_frente()[0] != ventana or not pulsar_teclas(*teclas):
+            return "sin_foco"
+        time.sleep(0.35)
+    limite = time.monotonic() + 5
+    while time.monotonic() < limite:
+        v = ventana_al_frente()
+        if v[0] == ventana and v[2] and not v[2].startswith(PAGINA_EN_BLANCO):
+            return "ok"
+        time.sleep(0.1)
+    return "sin_confirmar"
 
 
 # ¿Alguien abre las conexiones HTTPS por el camino? (inspección HTTPS de un antivirus o un proxy)
@@ -5824,6 +7067,20 @@ def evaluar_manifiesto(info: dict, codigo: int, estricto: bool) -> tuple[str, st
     if (info.get("url") or "").lower().startswith("http://"):
         return "aviso", f"SHA256 · {sitio} (sin HTTPS)"
     return "ok", f"SHA256 · {sitio}"
+
+
+def explicar_enlace_fijo(url: str | None, version: str) -> str:
+    """
+    El SHA256 no coincide y el enlace no lleva la versión (ej. …/gusetup.exe): el fabricante pone ahí cada
+    archivo nuevo y el manifiesto de winget se queda con el SHA256 del anterior.
+    """
+    archivo = urllib.parse.unquote((url or "").split("?")[0])
+    numeros = [str(n) for n in (numeros_de_version(version) or [])[:2]]
+    if not archivo or not numeros or any(sep.join(numeros) in archivo for sep in (".", "", "_", "-")):
+        return ""
+    return (f" Lo más probable: su enlace ({dominio(url)}/…/{archivo.rsplit('/', 1)[-1]}) es siempre el mismo y el "
+            "fabricante ya puso ahí otro archivo, que winget todavía no tiene registrado. Se arregla solo cuando "
+            "actualicen el manifiesto; mientras, actualízalo desde el propio programa.")
 
 
 def evaluar_firma(firma: dict | None, sha_manifiesto: str | None, codigo: int) -> tuple[str, str]:
@@ -6169,12 +7426,12 @@ class ProcesoExterno(QObject):
     winget dibuja su barra de descarga reescribiendo la misma línea con \r (sin salto de línea):
     cada redibujo sale al momento por «avance», sin esperar a que la línea termine.
     """
-    linea = pyqtSignal(str)
-    avance = pyqtSignal(str)                    # texto que se va a sobrescribir (barra de progreso)
-    terminado = pyqtSignal(object, bool)        # código de salida, si llegó a arrancar
-    _linea_hilo = pyqtSignal(int, str)          # (corrida, línea) desde el hilo
-    _avance_hilo = pyqtSignal(int, str)         # (corrida, texto) desde el hilo
-    _fin_hilo = pyqtSignal(int, object, bool)   # (corrida, código, arrancó) desde el hilo
+    linea = Signal(str)
+    avance = Signal(str)                    # texto que se va a sobrescribir (barra de progreso)
+    terminado = Signal(object, bool)        # código de salida, si llegó a arrancar
+    _linea_hilo = Signal(int, str)          # (corrida, línea) desde el hilo
+    _avance_hilo = Signal(int, str)         # (corrida, texto) desde el hilo
+    _fin_hilo = Signal(int, object, bool)   # (corrida, código, arrancó) desde el hilo
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -6296,9 +7553,9 @@ class ProcesoExterno(QObject):
 # ─── Página ─────────────────────────────────────────────────────────────────
 
 MODOS_INSTALACION = [
-    ("silencioso", "Silencioso (--silent)", ["--silent"]),
-    ("normal", "Con la ventana de progreso del instalador", []),
-    ("interactivo", "Interactivo: el instalador pregunta todo (--interactive)", ["--interactive"]),
+    ("silencioso", "Silencioso", ["--silent"]),
+    ("normal", "Con su ventana", []),
+    ("interactivo", "Interactivo", ["--interactive"]),
 ]
 
 DEFAULT_ACTUALIZAR = {
@@ -6319,6 +7576,7 @@ DEFAULT_ACTUALIZAR = {
     "comparar_github": True,
     "tiempo_max": 30,
     "guardar_reporte": True,
+    "avisar_sonido": True,
     "ignorados": [],
     "sin_firma_aceptados": [],
     "orden": 0,
@@ -6401,8 +7659,9 @@ def tabla_paquetes(columnas: list[str], estirar: int) -> QTableWidget:
     t = QTableWidget(0, len(columnas))
     t.setHorizontalHeaderLabels(columnas)
     t.verticalHeader().setVisible(False)
-    t.verticalHeader().setDefaultSectionSize(30)
-    t.setAlternatingRowColors(True)
+    t.verticalHeader().setDefaultSectionSize(36)
+    t.horizontalHeader().setDefaultAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+    t.setShowGrid(False)
     t.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
     t.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
     t.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
@@ -6606,12 +7865,97 @@ class DialogoProgramaAbierto(QDialog):
             b.clicked.connect(lambda _=False, r=respuesta: self._responder(r))
             if respuesta == "revisar":
                 b.setDefault(True)
+            elif respuesta == "omitir":
+                self.btn_omitir = b
             fila.addWidget(b)
         v.addLayout(fila)
 
     def _responder(self, respuesta: str):
         self.respuesta = respuesta
         self.accept()
+
+
+def contestar_solo(dialogo: QDialog, b: QPushButton, al_vencer=None, segundos: int = SEGUNDOS_APAGADO):
+    """
+    Con «Apagar al terminar» puede no haber nadie: si no contestas a tiempo, se pulsa ese botón (el que no
+    arriesga nada), que muestra los segundos que quedan. Cuenta de uno en uno, no por la hora: si la PC se
+    suspende a la mitad, al despertar sigue donde iba.
+    """
+    texto, faltan = b.text(), segundos
+    reloj = QTimer(dialogo)
+
+    def pasar():
+        nonlocal faltan
+        faltan -= 1
+        b.setText(f"{texto} ({faltan})")
+        if faltan <= 0:
+            reloj.stop()
+            if al_vencer is not None:
+                al_vencer()
+            b.click()
+    b.setText(f"{texto} ({faltan})")
+    reloj.timeout.connect(pasar)
+    dialogo.finished.connect(reloj.stop)
+    reloj.start(1000)
+
+
+class DialogoApagar(QDialog):
+    """
+    Cuenta regresiva antes de apagar el equipo. Solo se acepta al llegar a cero o con «Apagar ya»; Esc, Intro,
+    la X y «Cancelar» lo dejan encendido.
+    """
+
+    def __init__(self, parent, resumen: str, avisar=None, segundos: int = SEGUNDOS_APAGADO):
+        super().__init__(parent)
+        self.setWindowTitle(APP_NOMBRE)
+        self.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint)
+        self.faltan, self._avisar = segundos, avisar
+        v = QVBoxLayout(self)
+        v.setContentsMargins(SPACING_LG, SPACING_LG, SPACING_LG, SPACING_LG)
+        v.setSpacing(SPACING_MD)
+        self.titulo = QLabel()
+        self.titulo.setProperty("class", "titulo-pagina")
+        v.addWidget(self.titulo)
+        self.barra = QProgressBar()
+        self.barra.setTextVisible(False)
+        self.barra.setRange(0, segundos)
+        v.addWidget(self.barra)
+        v.addWidget(etiqueta(f"Terminaron las actualizaciones: {resumen}."))
+        v.addWidget(etiqueta("Guarda lo que tengas abierto. Si algún programa tiene cambios sin guardar, Windows no lo "
+                             "cierra a la fuerza: te lo muestra y espera.", "suave"))
+        v.addSpacing(SPACING_XS)
+        fila = QHBoxLayout()
+        fila.setSpacing(SPACING_SM)
+        self.btn_ya = boton("Apagar ya", "peligro")
+        self.btn_ya.setAutoDefault(False)
+        self.btn_ya.clicked.connect(self.accept)
+        self.btn_no = boton("Cancelar apagado", "primario")
+        self.btn_no.setDefault(True)
+        self.btn_no.clicked.connect(self.reject)
+        fila.addWidget(self.btn_ya)
+        fila.addStretch(1)
+        fila.addWidget(self.btn_no)
+        v.addLayout(fila)
+        self.setMinimumWidth(460)
+        self._pintar()
+        self.btn_no.setFocus()
+        self.reloj = QTimer(self)           # cuenta de uno en uno: ver contestar_solo
+        self.reloj.timeout.connect(self._pasar)
+        self.finished.connect(self.reloj.stop)
+        self.reloj.start(1000)
+
+    def _pintar(self):
+        self.titulo.setText(f"El equipo se apaga en {self.faltan} s")
+        self.barra.setValue(self.faltan)
+
+    def _pasar(self):
+        self.faltan -= 1
+        self._pintar()
+        if self.faltan <= 0:
+            self.reloj.stop()
+            self.accept()
+        elif self.faltan == 10 and self._avisar is not None:
+            self._avisar()
 
 
 class DialogoReporte(QDialog):
@@ -6892,7 +8236,7 @@ class CarrilFondo(QObject):
     mismos pasos (winget o PowerShell, Pausa, EnHilo), pero no escribe la salida de los programas:
     solo pasa el avance de las descargas a al_avance.
     """
-    _resultado_hilo = pyqtSignal(int, object)      # (turno, resultado) de un paso EnHilo
+    _resultado_hilo = Signal(int, object)      # (turno, resultado) de un paso EnHilo
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -7012,12 +8356,53 @@ class CarrilFondo(QObject):
         self._proceso.esperar(ms)
 
 
+class FilaOpcion(QWidget):
+    """Un renglón de la ventana de opciones: qué hace, explicado en una línea, y su control a la derecha."""
+
+    def __init__(self, titulo: str, ayuda: str, control: QWidget, detalle: str = "", depende: bool = False):
+        super().__init__()
+        self.control = control
+        h = QHBoxLayout(self)
+        h.setContentsMargins(SPACING_LG if depende else 0, SPACING_SM + SPACING_XS, 0, SPACING_SM + SPACING_XS)
+        h.setSpacing(SPACING_LG)
+        self.textos = QWidget()
+        v = QVBoxLayout(self.textos)
+        v.setContentsMargins(0, 0, 0, 0)
+        v.setSpacing(2)
+        v.addWidget(etiqueta(titulo, "opcion"))
+        v.addWidget(etiqueta(ayuda, "opcion-ayuda"))
+        h.addWidget(self.textos, 1)
+        h.addWidget(control, 0, Qt.AlignmentFlag.AlignVCenter)
+        self.setToolTip(ayuda_larga(detalle or ayuda))
+        control.setAccessibleName(titulo)
+        control.setAccessibleDescription(detalle or ayuda)
+        if isinstance(control, QCheckBox):
+            control.setProperty("class", "interruptor")
+            control.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+            self.setCursor(Qt.CursorShape.PointingHandCursor)
+        control.installEventFilter(self)
+
+    def eventFilter(self, objeto, e):
+        if e.type() == QEvent.Type.EnabledChange and objeto is self.control:
+            self.textos.setEnabled(objeto.isEnabled())
+        return False
+
+    def mouseReleaseEvent(self, e):
+        """Todo el renglón enciende y apaga su interruptor, no solo el dibujo."""
+        if isinstance(self.control, QCheckBox) and self.control.isEnabled() and self.rect().contains(e.position().toPoint()):
+            self.control.toggle()
+
+
+ARCHIVO_REPORTE_PENDIENTE = CARPETA_DATOS / "reporte_pendiente.json"
+
+
 class PaginaActualizar(QWidget):
     """
     Busca actualizaciones con winget, las muestra en una tabla (seleccionar, ordenar, filtrar),
     verifica cada paquete y lo actualiza uno por uno, con reporte final.
     """
-    _resultado_hilo = pyqtSignal(int, object)      # (turno, resultado) de un paso EnHilo
+    pendientes_cambiaron = Signal(int)             # cuántas faltan: el número del menú lateral
+    _resultado_hilo = Signal(int, object)      # (turno, resultado) de un paso EnHilo
 
     def __init__(self, ventana):
         super().__init__()
@@ -7031,6 +8416,7 @@ class PaginaActualizar(QWidget):
         self.salio_bien = True
         self.es_admin = es_administrador()
         # Lo que estaba marcado en la copia que se reabrió como administrador (solo vale para esa copia)
+        apagar = self.sec.pop("apagar_al_reabrir", False)
         reabierta = self.sec.pop("seleccion_al_reabrir", None)
         self._seleccion_reabierta = ({str(i).lower() for i in reabierta}
                                      if ARG_REABIERTO in sys.argv and isinstance(reabierta, list) else None)
@@ -7041,6 +8427,11 @@ class PaginaActualizar(QWidget):
         self._analizado = False
         self._origenes_actualizados = ""
         self._reporte: dict | None = None
+        self.apagando = False               # ya acabó y falta apagar: que la PC no se duerma antes
+        self._resumen_apagado = ""
+        self._reloj_apagar = QTimer(self)
+        self._reloj_apagar.setSingleShot(True)
+        self._reloj_apagar.timeout.connect(self._apagar_si_libre)
         self._flujo = None
         self._al_terminar = None
         self._modo_flujo = ""
@@ -7099,30 +8490,35 @@ class PaginaActualizar(QWidget):
         cuerpo.setSpacing(SPACING_LG)
 
         # ─── Cabecera ───
-        cab = QHBoxLayout()
-        cab.setSpacing(SPACING_SM)
+        self.cab = QBoxLayout(QBoxLayout.Direction.LeftToRight)
+        self.cab.setSpacing(SPACING_SM + SPACING_XS)
         textos = QVBoxLayout()
         textos.setSpacing(SPACING_XS)
         t = QLabel("Actualizaciones (winget)")
         t.setProperty("class", "titulo-pagina")
-        textos.addWidget(t)
+        self.fila_titulo = QHBoxLayout()
+        self.fila_titulo.setSpacing(SPACING_SM)
+        self.fila_titulo.addWidget(t)
+        self.fila_titulo.addSpacing(SPACING_SM)
+        textos.addLayout(self.fila_titulo)
         textos.addWidget(etiqueta("Busca actualizaciones con winget, comprueba que cada instalador sea el original "
                                   "y actualiza solo los programas que elijas.", "suave"))
-        cab.addLayout(textos, 1)
-        cab.addSpacing(SPACING_SM)
+        self.cab.addLayout(textos, 1)
         self.chip_admin = QLabel()
-        cab.addWidget(self.chip_admin, 0, Qt.AlignmentFlag.AlignVCenter)
+        self.fila_titulo.addWidget(self.chip_admin, 0, Qt.AlignmentFlag.AlignVCenter)
         self.chip_seguridad = QLabel("Seguridad: sin revisar")
         self.chip_seguridad.setProperty("class", "chip-info")
-        cab.addWidget(self.chip_seguridad, 0, Qt.AlignmentFlag.AlignVCenter)
-        cab.addSpacing(SPACING_SM)
+        self.fila_titulo.addWidget(self.chip_seguridad, 0, Qt.AlignmentFlag.AlignVCenter)
+        self.fila_titulo.addStretch(1)
+        self.botones_cab = cab = QHBoxLayout()
+        cab.setSpacing(SPACING_SM)
         self.btn_admin = boton("Reabrir como administrador", tooltip=(
             "Cierra la app y la vuelve a abrir con permisos de administrador (Windows lo pide con su aviso). "
-            "Vuelve a esta pestaña, busca de nuevo y conserva lo que tengas marcado."))
+            "Vuelve aquí, busca de nuevo y conserva lo que tengas marcado."))
         self.btn_admin.clicked.connect(self._reabrir_admin)
         cab.addWidget(self.btn_admin, 0, Qt.AlignmentFlag.AlignVCenter)
-        self.btn_opciones = boton("Opciones", tooltip="Modo de instalación, verificación, firma digital, "
-                                                      "paquetes ignorados…")
+        self.btn_opciones = boton(" Opciones", tooltip="Modo de instalación, verificación, firma digital, "
+                                                       "paquetes ignorados…")
         self.btn_opciones.setObjectName("btnOpciones")
         self.btn_opciones.clicked.connect(self._abrir_opciones)
         cab.addWidget(self.btn_opciones, 0, Qt.AlignmentFlag.AlignVCenter)
@@ -7130,11 +8526,15 @@ class PaginaActualizar(QWidget):
                                   "winget source update (si está activado) y winget upgrade")
         self.btn_analizar.clicked.connect(lambda: self.analizar())
         cab.addWidget(self.btn_analizar, 0, Qt.AlignmentFlag.AlignVCenter)
-        cuerpo.addLayout(cab)
+        cab.addStretch(1)
+        self.cab.addLayout(cab)
+        cuerpo.addLayout(self.cab)
 
         # ─── Paquetes ───
         card, lay = tarjeta()
         lay.setSpacing(SPACING_MD)
+        self.filtros = QBoxLayout(QBoxLayout.Direction.LeftToRight)
+        self.filtros.setSpacing(SPACING_SM)
         barra = QHBoxLayout()
         barra.setSpacing(SPACING_SM)
         self.buscar = QLineEdit()
@@ -7150,6 +8550,10 @@ class PaginaActualizar(QWidget):
         self.combo_orden.setCurrentIndex(min(max(int(self.sec.get("orden", 0)), 0), len(ORDENES_ACTUALIZAR) - 1))
         self.combo_orden.currentIndexChanged.connect(self._orden_elegido)
         barra.addWidget(self.combo_orden, 2)
+        self.filtros.addLayout(barra, 1)
+        barra = QHBoxLayout()
+        barra.setSpacing(SPACING_SM)
+        barra.addSpacing(SPACING_SM)
         barra.addStretch(1)
         barra.addWidget(etiqueta("MARCAR"))
         self.btn_todas = boton("Todas", "fantasma", "Marca todos los paquetes visibles (también los marcados ⚠)")
@@ -7163,7 +8567,8 @@ class PaginaActualizar(QWidget):
         self.btn_invertir.clicked.connect(lambda: self._marcar("invertir"))
         for b in (self.btn_todas, self.btn_recomendadas, self.btn_ninguna, self.btn_invertir):
             barra.addWidget(b)
-        lay.addLayout(barra)
+        self.filtros.addLayout(barra)
+        lay.addLayout(self.filtros)
 
         # Antes de buscar (o si todo está al día) se ve un mensaje en vez de la tabla vacía
         self.vacio = QWidget()
@@ -7189,9 +8594,7 @@ class PaginaActualizar(QWidget):
         self.tabla.horizontalHeader().sectionClicked.connect(self._cabecera_clic)
         self.tabla.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.tabla.customContextMenuRequested.connect(lambda pos: self._menu_tabla(self.tabla, pos))
-        for col, ancho in ((COL_NOMBRE, 220), (COL_ID, 170), (COL_INSTALADA, 110), (COL_DISPONIBLE, 110),
-                           (COL_SALTO, 100), (COL_ORIGEN, 80), (COL_VERIF, 210)):
-            self.tabla.setColumnWidth(col, ancho)
+        self.tabla.setColumnHidden(COL_ORIGEN, True)        # aquí siempre es winget: lo demás va en «Revisión manual»
         self.pestanas.addTab(self.tabla, "Actualizables")
 
         manual = QWidget()
@@ -7207,8 +8610,6 @@ class PaginaActualizar(QWidget):
             lambda it: self._detalles(self._clave_de_fila(self.tabla_manual, it.row())))
         self.tabla_manual.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.tabla_manual.customContextMenuRequested.connect(lambda pos: self._menu_tabla(self.tabla_manual, pos))
-        for col, ancho in ((0, 220), (1, 190), (2, 100), (3, 100), (4, 90)):
-            self.tabla_manual.setColumnWidth(col, ancho)
         vm.addWidget(self.tabla_manual)
         fila = QHBoxLayout()
         fila.setSpacing(SPACING_SM)
@@ -7233,7 +8634,9 @@ class PaginaActualizar(QWidget):
         # ─── Comandos ───
         card, lay = tarjeta()
         cab_c = QHBoxLayout()
-        cab_c.addWidget(titulo_card("Comandos"))
+        self.btn_plegar = boton(" Comandos que se van a ejecutar", "plegar", "Mostrar u ocultar los comandos")
+        self.btn_plegar.setCheckable(True)
+        cab_c.addWidget(self.btn_plegar)
         cab_c.addStretch(1)
         b = boton("Copiar comandos", "fantasma", "Copia todos los comandos para pegarlos en PowerShell")
         b.clicked.connect(lambda: QApplication.clipboard().setText(self._texto_comandos(completo=True)))
@@ -7246,6 +8649,9 @@ class PaginaActualizar(QWidget):
         self.lbl_comando.setWordWrap(True)
         self.lbl_comando.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         lay.addWidget(self.lbl_comando)
+        for w in (self.lbl_modo, self.lbl_comando):
+            w.setVisible(False)
+            self.btn_plegar.toggled.connect(w.setVisible)
         cuerpo.addWidget(card)
 
         # ─── Registro ───
@@ -7299,8 +8705,14 @@ class PaginaActualizar(QWidget):
         # ─── Acciones (fijas abajo, siempre a la vista) ───
         barra_acciones = QFrame()
         barra_acciones.setObjectName("barraAcciones")
-        acciones = QHBoxLayout(barra_acciones)
-        acciones.setContentsMargins(SPACING_LG, SPACING_SM + SPACING_XS, SPACING_LG, SPACING_SM + SPACING_XS)
+        self.rejilla_acciones = QGridLayout(barra_acciones)
+        self.rejilla_acciones.setHorizontalSpacing(SPACING_LG)
+        self.rejilla_acciones.setVerticalSpacing(SPACING_SM)
+        self.rejilla_acciones.setColumnStretch(1, 1)
+        self.rejilla_acciones.setContentsMargins(SPACING_LG, SPACING_SM + SPACING_XS, SPACING_LG, SPACING_SM + SPACING_XS)
+        self.zonas_acciones = [QWidget(), QWidget(), QWidget()]       # lo principal, el progreso y lo que detiene
+        acciones = QHBoxLayout(self.zonas_acciones[0])
+        acciones.setContentsMargins(0, 0, 0, 0)
         acciones.setSpacing(SPACING_SM)
         self.btn_actualizar = boton("Actualizar seleccionadas", "primario")
         self.btn_actualizar.clicked.connect(self.actualizar_seleccionadas)
@@ -7309,10 +8721,19 @@ class PaginaActualizar(QWidget):
         self.btn_verificar.clicked.connect(self.verificar_seleccion)
         self.btn_reporte = boton("Ver último reporte", "fantasma")
         self.btn_reporte.clicked.connect(self._ver_reporte)
-        for b in (self.btn_actualizar, self.btn_verificar, self.btn_reporte):
+        self.chk_apagar = QCheckBox("Apagar al terminar")
+        self.chk_apagar.setToolTip(ayuda_larga(
+            f"Apaga el equipo cuando acaben las actualizaciones, con {SEGUNDOS_APAGADO} segundos para cancelarlo. "
+            "Puedes marcarla o quitarla también mientras actualiza.\n\nPara no quedarse esperando, si un programa está "
+            f"abierto y no contestas en {SEGUNDOS_APAGADO} segundos, se salta. El reporte se guarda y lo ves al volver a "
+            "abrir la app. Solo vale para esta vez."))
+        self.chk_apagar.setVisible(ES_WINDOWS)
+        for b in (self.btn_actualizar, self.chk_apagar, self.btn_verificar, self.btn_reporte):
             acciones.addWidget(b)
-        acciones.addSpacing(SPACING_MD)
-        progreso = QVBoxLayout()
+        acciones.insertSpacing(2, SPACING_SM)
+        acciones.insertSpacing(1, SPACING_XS)
+        progreso = QVBoxLayout(self.zonas_acciones[1])
+        progreso.setContentsMargins(0, 0, 0, 0)
         progreso.setSpacing(SPACING_XS)
         fila_estado = QHBoxLayout()
         fila_estado.setSpacing(SPACING_SM)
@@ -7330,8 +8751,9 @@ class PaginaActualizar(QWidget):
         self.barra.setRange(0, 1)
         self.barra.setValue(0)
         progreso.addWidget(self.barra)
-        acciones.addLayout(progreso, 1)
-        acciones.addSpacing(SPACING_MD)
+        acciones = QHBoxLayout(self.zonas_acciones[2])
+        acciones.setContentsMargins(0, 0, 0, 0)
+        acciones.setSpacing(SPACING_SM)
         self.btn_detener = boton("Detener tras el actual", tooltip="Termina el paquete en curso y no sigue con los demás")
         self.btn_detener.clicked.connect(self.detener_tras_actual)
         self.btn_cancelar = boton("Cancelar ya", "peligro", "Corta también el paquete que se está instalando")
@@ -7339,6 +8761,10 @@ class PaginaActualizar(QWidget):
         acciones.addWidget(self.btn_detener)
         acciones.addWidget(self.btn_cancelar)
         raiz.addWidget(barra_acciones)
+        self._angosta = self._acciones_partidas = None
+        self._columnas_a_mano = False
+        self.tabla.horizontalHeader().sectionResized.connect(lambda col, *_: self._columna_movida(col))
+        self._acomodar()
 
         self._crear_opciones()
 
@@ -7361,6 +8787,7 @@ class PaginaActualizar(QWidget):
         self.chk_github.setChecked(bool(self.sec["comparar_github"]))
         self.sp_limite.setValue(int(self.sec["tiempo_max"]))
         self.chk_reporte.setChecked(bool(self.sec["guardar_reporte"]))
+        self.chk_sonido.setChecked(bool(self.sec["avisar_sonido"]))
         self.lista_ignorados.establecer(self.sec.get("ignorados") or [])
         self.lista_sin_firma.establecer(self.sec.get("sin_firma_aceptados") or [])
         for sig in (self.chk_origenes.toggled, self.chk_desconocidas.toggled, self.chk_ancladas.toggled,
@@ -7368,18 +8795,126 @@ class PaginaActualizar(QWidget):
                     self.chk_firma.toggled, self.chk_sin_firma.toggled, self.chk_reanalizar.toggled,
                     self.chk_detener.toggled, self.chk_sugerir_admin.toggled, self.chk_abiertos.toggled,
                     self.chk_finalizar.toggled, self.chk_paralelo.toggled,
-                    self.chk_github.toggled, self.sp_limite.valueChanged, self.chk_reporte.toggled):
+                    self.chk_github.toggled, self.sp_limite.valueChanged, self.chk_reporte.toggled,
+                    self.chk_sonido.toggled):
             sig.connect(self._opciones_cambiadas)
         self.lista_ignorados.cambiado.connect(self._ignorados_cambiados)
         self.lista_sin_firma.cambiado.connect(self._sin_firma_cambiados)
+        self.chk_apagar.setChecked(bool(apagar) and ARG_REABIERTO in sys.argv)
+        self.chk_apagar.toggled.connect(self._apagar_cambiado)
         self._opciones_cambiadas()
         self._ajustar_alto(self.tabla)
         self._ajustar_alto(self.tabla_manual)
         self._mostrar_vacio()
         self._mostrar_admin()
+        self._leer_reporte_pendiente()
         self._actualizar_botones()
         if not ES_WINDOWS:
             self.consola.agregar("winget solo existe en Windows.", "aviso")
+
+    # ─── según el ancho de la ventana ───
+    ANCHO_HOLGADO = 1020        # con menos, los filtros no caben en un solo renglón
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        QTimer.singleShot(0, self._acomodar)        # ya con los estilos puestos: antes mediría de menos
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self._acomodar()
+
+    def _acomodar(self):
+        """En una ventana angosta, la cabecera, los filtros y las acciones se parten en dos renglones."""
+        abajo, al_lado = QBoxLayout.Direction.TopToBottom, QBoxLayout.Direction.LeftToRight
+        # La cabecera se mide: sus avisos cambian de largo («Seguridad: sin revisar», «con avisos»…)
+        self.fila_titulo.invalidate()       # si no, Qt da la medida del texto anterior
+        self.botones_cab.invalidate()
+        cabecera = self.fila_titulo.sizeHint().width() + self.cab.spacing() + self.botones_cab.sizeHint().width()
+        self.cab.setDirection(al_lado if cabecera <= self.width() - 2 * SPACING_LG - SPACING_MD else abajo)
+        angosta = self.width() < self.ANCHO_HOLGADO
+        if angosta != self._angosta:
+            self._angosta = angosta
+            self.filtros.setDirection(abajo if angosta else al_lado)
+        principal, progreso, detener = self.zonas_acciones
+        partidas = principal.sizeHint().width() + detener.sizeHint().width() + 4 * SPACING_LG + 200 > self.width()
+        if partidas != self._acciones_partidas:
+            self._acciones_partidas = partidas
+            g = self.rejilla_acciones
+            if partidas:
+                g.addWidget(progreso, 0, 0, 1, 2)
+                g.addWidget(detener, 0, 2)
+                g.addWidget(principal, 1, 0, 1, 3, Qt.AlignmentFlag.AlignLeft)
+            else:
+                g.addWidget(principal, 0, 0)
+                g.addWidget(progreso, 0, 1)
+                g.addWidget(detener, 0, 2)
+        self._repartir_columnas()
+
+    def _repartir_columnas(self):
+        """
+        Cada columna al ancho de lo que tiene dentro, y lo que sobra repartido. Si no caben todas se esconden el Id, el
+        salto y la instalada, en ese orden (salen al pasar el ratón por el nombre). Si mueves una a mano, se quedan así.
+        """
+        if self._columnas_a_mano or self.width() < 100:
+            return
+        util = self.width() - 2 * (SPACING_LG + SPACING_MD) - SPACING_MD
+        t, fm = self.tabla, self.tabla.fontMetrics()
+
+        def medir(tabla: QTableWidget, col: int, tope: int, muestra: str = "") -> int:
+            titulo = tabla.horizontalHeader().fontMetrics().horizontalAdvance(tabla.horizontalHeaderItem(col).text())
+            dentro = max((fm.horizontalAdvance(it.text()) + (28 if col == 0 else 0) for r in range(tabla.rowCount())
+                          if (it := tabla.item(r, col)) is not None), default=0)
+            return min(max(titulo + 34, dentro + 22, fm.horizontalAdvance(muestra) + 22), tope)
+
+        # La verificación y el estado cambian sobre la marcha: se les guarda sitio para el texto más largo
+        muestra = "✗ " + max((x for _, x in TEXTOS_CORTOS), key=fm.horizontalAdvance)
+        anchos = {COL_NOMBRE: medir(t, COL_NOMBRE, 280), COL_ID: medir(t, COL_ID, 260),
+                  COL_INSTALADA: medir(t, COL_INSTALADA, 150), COL_DISPONIBLE: medir(t, COL_DISPONIBLE, 160) + 6,
+                  COL_SALTO: medir(t, COL_SALTO, 140), COL_VERIF: medir(t, COL_VERIF, 240, muestra),
+                  COL_ESTADO: medir(t, COL_ESTADO, 260, muestra)}
+        ocultas = set()
+        for col in (COL_ID, COL_SALTO):
+            if sum(w for c, w in anchos.items() if c not in ocultas) > util:
+                ocultas.add(col)
+        minimos = {COL_VERIF: min(medir(t, COL_VERIF, 240), anchos[COL_VERIF]), COL_NOMBRE: min(150, anchos[COL_NOMBRE])}
+        faltan = sum(w for c, w in anchos.items() if c not in ocultas) - util
+        if faltan > sum(anchos[c] - x for c, x in minimos.items()):
+            ocultas.add(COL_INSTALADA)
+            faltan -= anchos[COL_INSTALADA]
+        for col, minimo in minimos.items():         # y si aún falta, apretar estas dos
+            if faltan > 0:
+                quitar = min(faltan, anchos[col] - minimo)
+                anchos[col] -= quitar
+                faltan -= quitar
+        pesos = {COL_NOMBRE: 4, COL_ID: 3, COL_INSTALADA: 1, COL_DISPONIBLE: 1, COL_SALTO: 1, COL_VERIF: 2, COL_ESTADO: 4}
+        pesos = {c: x for c, x in pesos.items() if c not in ocultas}
+        for col in (COL_ID, COL_SALTO, COL_INSTALADA):
+            t.setColumnHidden(col, col in ocultas)
+        for col, peso in pesos.items():
+            if col != COL_ESTADO:       # la última se queda con el resto
+                t.setColumnWidth(col, anchos[col] + max(-faltan, 0) * peso // sum(pesos.values()))
+
+        m = self.tabla_manual
+        anchos = [medir(m, 0, 260), medir(m, 1, 260), medir(m, 2, 150), medir(m, 3, 150), medir(m, 4, 120)]
+        m.setColumnHidden(1, util - sum(anchos) < 260)      # el motivo necesita sitio
+        for col, w in enumerate(anchos):
+            m.setColumnWidth(col, w)
+
+    def _columna_movida(self, col: int):
+        """Solo cuenta si la arrastraste tú: la última se estira sola con la ventana."""
+        if col != COL_ESTADO and QApplication.mouseButtons() & Qt.MouseButton.LeftButton:
+            self._columnas_a_mano = True
+
+    def pintar_iconos(self):
+        self.btn_plegar.setIcon(icono("plegado", "desplegado"))
+        for b, dibujo in self.iconos_opciones:
+            b.setIcon(icono(dibujo, f"{dibujo}_activo"))
+
+    def pendientes(self) -> int:
+        """Actualizaciones que faltan por hacer (las que ya salieron bien no cuentan)."""
+        return sum(1 for p in self._paquetes.values()
+                   if p["grupo"] == "lote" and self._visible_en_lote(p)
+                   and (p.get("resultado") or ("",))[0] not in ("ok", "reinicio"))
 
     # ─── interfaz común con las demás páginas ───
     def ocupada(self) -> bool:
@@ -7395,6 +8930,9 @@ class PaginaActualizar(QWidget):
     def esperar(self, ms: int = 3000):
         self._proceso.esperar(ms)
         self._carril.esperar(ms)
+        if self._flujo is not None:         # al salir, el flujo ya no llega a su final: se limpia aquí
+            self._reiniciar_servicios_al_salir()
+            self._parar_preparacion()
 
     def estado(self, texto: str):
         self._fase = None
@@ -7507,7 +9045,7 @@ class PaginaActualizar(QWidget):
                                        "Mientras tanto, Windows no deja arrastrar archivos desde el Explorador "
                                        "a esta ventana.")
         else:
-            self.chip_admin.setText("⚠ Sin administrador")
+            self.chip_admin.setText("Sin administrador")
             self.chip_admin.setProperty("class", "chip-aviso")
             self.chip_admin.setToolTip("Sin permisos de administrador: varios instaladores pedirán permiso (UAC) a "
                                        "mitad de la actualización y, en modo silencioso, algunos fallan "
@@ -7522,9 +9060,11 @@ class PaginaActualizar(QWidget):
         # La copia nueva vuelve a buscar y marca lo mismo que tenías marcado aquí
         if self._analizado:
             self.sec["seleccion_al_reabrir"] = [self._paquetes[c]["id"] for c in self._claves_marcadas()]
+        self.sec["apagar_al_reabrir"] = self.chk_apagar.isChecked()
         self.config.guardar()
         if not self.ventana.reabrir_como_admin():
             self.sec.pop("seleccion_al_reabrir", None)
+            self.sec.pop("apagar_al_reabrir", None)
             self.config.guardar()
 
     def tras_reabrir(self):
@@ -7553,6 +9093,9 @@ class PaginaActualizar(QWidget):
         """
         if self.sin_dialogos:
             return True
+        if self.chk_apagar.isChecked():
+            texto += (f"\n\nAl terminar se apaga el equipo, con {SEGUNDOS_APAGADO} segundos para cancelarlo. Guarda tu "
+                      "trabajo antes de irte.")
         caja = QMessageBox(self)
         caja.setIcon(QMessageBox.Icon.Warning if aviso else QMessageBox.Icon.Question)
         caja.setWindowTitle(APP_NOMBRE)
@@ -7569,7 +9112,7 @@ class PaginaActualizar(QWidget):
         caja.setText(texto + "\n\n⚠ La app NO tiene permisos de administrador: varios instaladores pedirán "
                              "permiso (UAC) a mitad de la actualización y, en modo silencioso, algunos fallan "
                              "o se quedan esperando.\n\nRecomendado: reabrirla como administrador. Vuelve a esta "
-                             "pestaña y conserva lo que marcaste.")
+                             "página y conserva lo que marcaste.")
         b_admin = caja.addButton("Reabrir como administrador", QMessageBox.ButtonRole.AcceptRole)
         b_seguir = caja.addButton("Seguir sin permisos", QMessageBox.ButtonRole.ActionRole)
         caja.addButton("Cancelar", QMessageBox.ButtonRole.RejectRole)
@@ -7586,150 +9129,178 @@ class PaginaActualizar(QWidget):
 
     # ─── opciones ───
     def _crear_opciones(self):
-        """Las opciones avanzadas van en su propia ventana (botón «Opciones»): la pestaña queda despejada."""
+        """Las opciones van en su propia ventana (botón «Opciones»), por secciones y con pocas en cada una."""
         d = QDialog(self)
         d.setWindowTitle(f"Opciones de Actualizaciones · {APP_NOMBRE}")
         self.dlg_opciones = d
-        v = QVBoxLayout(d)
-        v.setContentsMargins(SPACING_LG, SPACING_LG, SPACING_LG, SPACING_LG)
-        v.setSpacing(SPACING_MD)
-        t = QLabel("Opciones de Actualizaciones")
-        t.setProperty("class", "titulo-pagina")
-        v.addWidget(t)
-        v.addWidget(etiqueta("Se guardan al momento y se usan en la próxima búsqueda o actualización.", "suave"))
+        d.setMinimumSize(640, 440)
+        raiz = QHBoxLayout(d)
+        raiz.setContentsMargins(0, 0, 0, 0)
+        raiz.setSpacing(0)
+        lado = QFrame()
+        lado.setObjectName("menuLateral")
+        lado.setFixedWidth(188)
+        menu = QVBoxLayout(lado)
+        menu.setContentsMargins(SPACING_SM, SPACING_MD, SPACING_SM, SPACING_SM + SPACING_XS)
+        menu.setSpacing(2)
+        titulo = QLabel("Opciones")
+        titulo.setProperty("class", "titulo-pagina")
+        titulo.setContentsMargins(SPACING_SM + SPACING_XS, 0, 0, SPACING_SM)
+        menu.addWidget(titulo)
+        raiz.addWidget(lado)
+        derecha = QVBoxLayout()
+        derecha.setContentsMargins(SPACING_LG, SPACING_LG, SPACING_LG, SPACING_MD)
+        derecha.setSpacing(SPACING_MD)
+        raiz.addLayout(derecha, 1)
+        self.hojas_opciones = QStackedWidget()
+        derecha.addWidget(self.hojas_opciones, 1)
+        self.grupo_opciones = QButtonGroup(d)
+        self.grupo_opciones.setExclusive(True)
+        self.iconos_opciones: list[tuple[QPushButton, str]] = []
 
-        def casilla(texto: str, ayuda: str) -> QCheckBox:
-            c = QCheckBox(texto)
-            c.setToolTip(ayuda)
-            return c
+        def hoja(nombre: str, dibujo: str, titulo_hoja: str, explicacion: str) -> QVBoxLayout:
+            """Una sección: su botón a la izquierda y su contenido (con barra propia si no cabe) a la derecha."""
+            b = boton(f"  {nombre}", "menu", explicacion)
+            b.setAccessibleName(nombre)
+            b.setCheckable(True)
+            b.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+            b.setIconSize(QSize(18, 18))
+            self.grupo_opciones.addButton(b, self.hojas_opciones.count())
+            self.iconos_opciones.append((b, dibujo))
+            menu.addWidget(b)
+            scroll = QScrollArea()
+            scroll.setWidgetResizable(True)
+            scroll.setFrameShape(QFrame.Shape.NoFrame)
+            scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+            contenido = QWidget()
+            contenido.setObjectName("contenidoScroll")
+            scroll.setWidget(contenido)
+            v = QVBoxLayout(contenido)
+            v.setContentsMargins(0, 0, SPACING_SM, 0)
+            v.setSpacing(SPACING_XS)
+            t = QLabel(titulo_hoja)
+            t.setProperty("class", "titulo-card")
+            v.addWidget(t)
+            v.addWidget(etiqueta(explicacion, "suave"))
+            v.addSpacing(SPACING_SM)
+            self.hojas_opciones.addWidget(scroll)
+            return v
 
-        self.chk_origenes = casilla("Actualizar el catálogo antes de buscar",
-                                    "winget source update: así aparecen las versiones más recientes")
-        self.chk_desconocidas = casilla("Incluir los de versión desconocida (⚠)",
-                                        "--include-unknown: winget no sabe qué versión tienes instalada. "
-                                        "Salen marcados y sin seleccionar.")
-        self.chk_ancladas = casilla("Incluir los anclados con winget pin (‖)",
-                                    "--include-pinned: programas que anclaste para que no se actualicen. "
-                                    "Salen marcados y sin seleccionar.")
-        self.chk_ignorados = casilla("Mostrar también los ignorados (⊘)",
-                                     "Los de la lista «Paquetes ignorados» salen marcados en la tabla")
+        def renglones(v: QVBoxLayout, *filas: FilaOpcion):
+            card, lay = tarjeta()
+            lay.setContentsMargins(SPACING_MD, SPACING_XS, SPACING_MD, SPACING_XS)
+            lay.setSpacing(0)
+            for i, f in enumerate(filas):
+                if i:
+                    linea = QFrame()
+                    linea.setProperty("class", "linea-opcion")
+                    lay.addWidget(linea)
+                lay.addWidget(f)
+            v.addWidget(card)
+            v.addStretch(1)
+
+        self.chk_origenes, self.chk_desconocidas, self.chk_ancladas, self.chk_ignorados = (QCheckBox() for _ in range(4))
+        renglones(
+            hoja("Búsqueda", "buscar", "Al buscar", "Qué programas salen en la lista."),
+            FilaOpcion("Actualizar el catálogo antes", "Así salen las versiones más recientes.", self.chk_origenes,
+                       "Usa «winget source update» antes de cada búsqueda."),
+            FilaOpcion("Incluir los de versión desconocida", "Salen con ⚠ y sin marcar.", self.chk_desconocidas,
+                       "--include-unknown: winget no sabe qué versión tienes instalada."),
+            FilaOpcion("Incluir los anclados", "Los que fijaste con «winget pin». Salen con ‖ y sin marcar.",
+                       self.chk_ancladas, "--include-pinned: programas que anclaste para que no se actualicen."),
+            FilaOpcion("Mostrar los ignorados", "Salen con ⊘ en la tabla, para que los veas.", self.chk_ignorados,
+                       "Son los de la sección «Ignorados»."))
+
+        self.chk_verificar, self.chk_github, self.chk_firma, self.chk_sin_firma = (QCheckBox() for _ in range(4))
+        renglones(
+            hoja("Seguridad", "seguridad", "Seguridad", "Qué se comprueba antes de instalar cada programa."),
+            FilaOpcion("Verificar cada programa", "Que tenga su SHA256 y de qué sitio se descarga.", self.chk_verificar,
+                       "Lee el manifiesto con «winget show»: comprueba que tenga SHA256 y de qué sitio se descarga."),
+            FilaOpcion("Comparar con GitHub", "Que su SHA256 sea el mismo que publica ahí el autor.", self.chk_github,
+                       "Si el instalador se descarga de una release de github.com, se compara el SHA256 del manifiesto "
+                       "con el que GitHub calculó cuando el autor subió el archivo."),
+            FilaOpcion("Revisar la firma digital", "Mira quién firmó el instalador. Tarda un poco más.", self.chk_firma,
+                       "Lo descarga antes a una carpeta temporal y revisa quién lo firmó con PowerShell."),
+            FilaOpcion("No instalar los que no tengan firma", "Se omiten, salvo los de «Sin firma».", self.chk_sin_firma,
+                       "Si el instalador no está firmado, se omite, salvo los que agregaste a «Sin firma».", depende=True))
+
         self.combo_modo = ComboSinRueda()
         for _, texto, _ in MODOS_INSTALACION:
             self.combo_modo.addItem(texto)
-        self.chk_verificar = casilla("Verificar cada paquete antes de instalarlo",
-                                     "winget show: comprueba que el manifiesto tenga SHA256 y de qué sitio se descarga")
-        self.chk_firma = casilla("Revisar la firma digital del instalador (más lento)",
-                                 "Lo descarga antes a una carpeta temporal y revisa quién lo firmó con PowerShell")
-        self.chk_sin_firma = casilla("No instalar los que no tengan firma digital",
-                                     "Si el instalador no está firmado, se omite (salvo los de «Sin firma, pero confío»)")
-        self.chk_github = casilla("Comparar el SHA256 con el que publica GitHub",
-                                  "Si el instalador se descarga de una release de github.com, se compara el SHA256 del "
-                                  "manifiesto con el que GitHub calculó cuando el autor subió el archivo")
-        self.chk_abiertos = casilla("Antes de cada programa, revisar si está abierto",
-                                    "Busca qué programas tienen abiertos archivos de su carpeta (ej. la cámara virtual "
-                                    "de OBS en Chrome o Claude) y te dice cuáles cerrar; desde ese aviso también "
-                                    "puedes finalizarlos")
-        self.chk_finalizar = casilla("Finalizarlos sin preguntar (⚠ pierdes lo que no hayas guardado en ellos)",
-                                     "Si un programa a actualizar está abierto, se le pide cerrarse y, si sigue "
-                                     "abierto a los 10 s, se finaliza a la fuerza. Nunca se tocan los procesos de "
-                                     "Windows (Explorador, servicios…). Al pulsar «Actualizar» se avisa antes.")
-        self.chk_paralelo = casilla("Ir descargando y verificando los siguientes mientras se instala otro",
-                                    "Mientras se instala uno, se preparan los siguientes (hasta "
-                                    f"{ADELANTO_PREPARACION} por delante): manifiesto, SHA256, firma y descarga. "
-                                    "winget reutiliza esa descarga (vuelve a comprobar su SHA256). "
-                                    "Las instalaciones siguen siendo de una en una.")
-        self.chk_detener = casilla("Detener todo si una actualización falla",
-                                   "Los que falten quedan como «omitidos» en el reporte")
-        self.chk_sugerir_admin = casilla("Sugerir reabrir como administrador antes de actualizar",
-                                         "Si la app no tiene permisos de administrador, al pulsar «Actualizar» "
-                                         "ofrece reabrirla así: los instaladores no pedirán permiso a mitad del lote")
         self.sp_limite = SpinSinRueda()
         self.sp_limite.setRange(0, 600)
         self.sp_limite.setSuffix(" min")
         self.sp_limite.setSpecialValueText("Sin límite")
-        self.sp_limite.setToolTip("Si un instalador se queda colgado más tiempo, se cancela y se sigue con el siguiente")
-        self.chk_reanalizar = casilla("Volver a buscar para comprobar las versiones",
-                                      "Así el reporte dice qué versión quedó instalada de verdad")
-        self.chk_reporte = casilla("Guardar el reporte en la carpeta «registros»",
-                                   str(CARPETA_REGISTROS))
-        self.lista_ignorados = ListaEditable(
-            "PAQUETES IGNORADOS (Id)", "No se muestran ni se actualizan. También: clic derecho en un paquete → Ignorar.",
-            "Agregar Id, ej. Mozilla.Firefox")
-        self.lista_ignorados.lista.setMaximumHeight(140)
-        self.lista_sin_firma = ListaEditable(
-            "SIN FIRMA, PERO CONFÍO (Id)", "Su autor no firma los instaladores (ej. 7zip.7zip): no salen como aviso "
-            "ni se omiten por no tener firma. El SHA256 se sigue comprobando. También: clic derecho → Aceptar sin firma.",
-            "Agregar Id, ej. 7zip.7zip")
-        self.lista_sin_firma.lista.setMaximumHeight(120)
+        for w in (self.combo_modo, self.sp_limite):
+            w.setFixedWidth(180)
+        (self.chk_paralelo, self.chk_abiertos, self.chk_finalizar, self.chk_sugerir_admin,
+         self.chk_detener) = (QCheckBox() for _ in range(5))
+        renglones(
+            hoja("Instalación", "instalar", "Al actualizar", "Cómo se instalan. Siempre es de uno en uno."),
+            FilaOpcion("Modo de instalación", "Cuánto se ve de cada instalador.", self.combo_modo,
+                       "Silencioso (--silent): sin ventanas. Con su ventana: se ve el avance. Interactivo "
+                       "(--interactive): el instalador te pregunta todo."),
+            FilaOpcion("Tiempo máximo por programa", "Si uno se cuelga, se cancela y sigue el otro.", self.sp_limite,
+                       "Si un instalador se queda colgado más tiempo, se cancela y se sigue con el siguiente. "
+                       "0 = sin límite."),
+            FilaOpcion("Adelantar los siguientes", "Se descargan y verifican mientras se instala otro.",
+                       self.chk_paralelo,
+                       f"Mientras se instala uno, se preparan los siguientes (hasta {ADELANTO_PREPARACION} por delante): "
+                       "manifiesto, SHA256, firma y descarga. winget reutiliza esa descarga (vuelve a comprobar su "
+                       "SHA256). Las instalaciones siguen siendo de una en una."),
+            FilaOpcion("Revisar si está abierto", "Te dice qué cerrar antes de actualizarlo.", self.chk_abiertos,
+                       "Busca qué programas tienen abiertos archivos de su carpeta (ej. la cámara virtual de OBS en "
+                       "Chrome o Claude) y te dice cuáles cerrar; desde ese aviso también puedes finalizarlos."),
+            FilaOpcion("Finalizarlos sin preguntar", "⚠ Pierdes lo que no hayas guardado en ellos.", self.chk_finalizar,
+                       "Si un programa a actualizar está abierto, se le pide cerrarse y, si sigue abierto a los 10 s, se "
+                       "finaliza a la fuerza. Nunca se tocan los procesos de Windows (Explorador, servicios…). Al pulsar "
+                       "«Actualizar» se avisa antes.", depende=True),
+            FilaOpcion("Sugerir abrir como administrador", "Así no piden permiso a cada rato.", self.chk_sugerir_admin,
+                       "Si la app no tiene permisos de administrador, al pulsar «Actualizar» ofrece reabrirla así: los "
+                       "instaladores no pedirán permiso a mitad del lote."),
+            FilaOpcion("Detener todo si uno falla", "Los que falten quedan como omitidos.", self.chk_detener,
+                       "Los que falten quedan como «omitidos» en el reporte."))
 
-        rejilla = QGridLayout()
-        rejilla.setSpacing(SPACING_MD)
-        card, lay = tarjeta("Al buscar")
-        for c in (self.chk_origenes, self.chk_desconocidas, self.chk_ancladas, self.chk_ignorados):
-            lay.addWidget(c)
-        lay.addStretch(1)
-        rejilla.addWidget(card, 0, 0)
-        card, lay = tarjeta("Al terminar")
-        for c in (self.chk_reanalizar, self.chk_reporte):
-            lay.addWidget(c)
-        lay.addStretch(1)
-        rejilla.addWidget(card, 0, 1)
-        card, lay = tarjeta("Al actualizar")
-        lay.addWidget(etiqueta("MODO DE INSTALACIÓN"))
-        lay.addWidget(self.combo_modo)
-        lay.addSpacing(SPACING_XS)
-        lay.addWidget(self.chk_verificar)
-        lay.addWidget(self.chk_firma)
-        sangria = QHBoxLayout()
-        sangria.addSpacing(SPACING_LG + SPACING_XS)
-        sangria.addWidget(self.chk_sin_firma, 1)
-        lay.addLayout(sangria)
-        lay.addWidget(self.chk_github)
-        lay.addWidget(self.chk_paralelo)
-        lay.addWidget(self.chk_abiertos)
-        sangria = QHBoxLayout()
-        sangria.addSpacing(SPACING_LG + SPACING_XS)
-        sangria.addWidget(self.chk_finalizar, 1)
-        lay.addLayout(sangria)
-        lay.addWidget(self.chk_detener)
-        lay.addWidget(self.chk_sugerir_admin)
-        lay.addSpacing(SPACING_XS)
-        fila = QHBoxLayout()
-        fila.addWidget(etiqueta("TIEMPO MÁXIMO POR PAQUETE"), 1)
-        fila.addWidget(self.sp_limite)
-        lay.addLayout(fila)
-        lay.addStretch(1)
-        rejilla.addWidget(card, 1, 0)
-        card, lay = tarjeta()
-        lay.addWidget(self.lista_ignorados)
-        lay.addSpacing(SPACING_SM)
-        lay.addWidget(self.lista_sin_firma)
-        lay.addStretch(1)
-        rejilla.addWidget(card, 1, 1)
-        rejilla.setColumnStretch(0, 1)
-        rejilla.setColumnStretch(1, 1)
+        self.chk_reanalizar, self.chk_reporte, self.chk_sonido = (QCheckBox() for _ in range(3))
+        renglones(
+            hoja("Al terminar", "terminar", "Al terminar", "Qué pasa cuando acaba de actualizar."),
+            FilaOpcion("Comprobar las versiones", "Busca otra vez, para ver qué quedó instalado.", self.chk_reanalizar,
+                       "Así el reporte dice qué versión quedó instalada de verdad."),
+            FilaOpcion("Guardar el reporte", "En la carpeta «registros».", self.chk_reporte, str(CARPETA_REGISTROS)),
+            FilaOpcion("Avisar con sonido", "Al terminar y cuando necesite algo de ti.", self.chk_sonido,
+                       "Si se queda esperando una respuesta tuya (ej. un programa abierto que hay que cerrar) y estás en "
+                       "otra ventana, además el icono de la app parpadea en naranja en la barra de tareas."))
 
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QFrame.Shape.NoFrame)
-        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        contenido = QWidget()
-        contenido.setObjectName("contenidoScroll")
-        contenido.setLayout(rejilla)
-        rejilla.setContentsMargins(0, 0, 0, 0)
-        scroll.setWidget(contenido)
-        v.addWidget(scroll, 1)
+        def lista(v: QVBoxLayout, ejemplo: str) -> ListaEditable:
+            w = ListaEditable("", "", f"Agregar Id, ej. {ejemplo}")
+            w.lista.setMaximumHeight(16777215)          # la lista llena su sección
+            card, lay = tarjeta()
+            lay.addWidget(w)
+            v.addWidget(card, 1)
+            return w
+
+        self.lista_ignorados = lista(hoja(
+            "Ignorados", "ignorar", "Programas ignorados", "No se muestran ni se actualizan. También puedes hacer clic "
+            "derecho en un programa → Ignorar."), "Mozilla.Firefox")
+        self.lista_sin_firma = lista(hoja(
+            "Sin firma", "firma", "Sin firma, pero confío", "Su autor no firma los instaladores: no salen como aviso ni "
+            "se omiten. Su SHA256 se sigue comprobando. También: clic derecho → Aceptar sin firma."), "7zip.7zip")
+        menu.addStretch(1)
+        self.grupo_opciones.idClicked.connect(self.hojas_opciones.setCurrentIndex)
+        self.grupo_opciones.button(0).setChecked(True)
 
         botones = QHBoxLayout()
-        b = boton("Restablecer", "fantasma", "Vuelve a las opciones de fábrica (la lista de ignorados no se toca)")
+        botones.setSpacing(SPACING_MD)
+        b = boton("Restablecer", "fantasma", "Vuelve a las opciones de fábrica (las listas no se tocan)")
         b.clicked.connect(self._restablecer_opciones)
         botones.addWidget(b)
-        botones.addStretch(1)
+        botones.addWidget(etiqueta("Los cambios se guardan solos.", "suave"), 1)
         b = boton("Listo", "primario")
         b.clicked.connect(d.accept)
         botones.addWidget(b)
-        v.addLayout(botones)
-        self._contenido_opciones = contenido
+        derecha.addLayout(botones)
+        for b in d.findChildren(QPushButton):       # si no, Intro en el campo de una lista también pulsaría un botón
+            b.setAutoDefault(False)
 
     def _abrir_opciones(self):
         if self._flujo is not None:
@@ -7738,8 +9309,7 @@ class PaginaActualizar(QWidget):
         if not d.property("dimensionado"):
             d.setProperty("dimensionado", True)
             pantalla = (self.screen() or QApplication.primaryScreen()).availableGeometry()
-            alto = self._contenido_opciones.sizeHint().height() + 220
-            d.resize(min(900, int(pantalla.width() * 0.9)), min(alto, int(pantalla.height() * 0.9)))
+            d.resize(min(800, int(pantalla.width() * 0.9)), min(640, int(pantalla.height() * 0.9)))
         if self.sin_dialogos:
             return
         d.exec()
@@ -7763,6 +9333,7 @@ class PaginaActualizar(QWidget):
         self.chk_github.setChecked(o["comparar_github"])
         self.sp_limite.setValue(o["tiempo_max"])
         self.chk_reporte.setChecked(o["guardar_reporte"])
+        self.chk_sonido.setChecked(o["avisar_sonido"])
 
     def _resumen_opciones(self) -> str:
         """Cómo se van a ejecutar (va debajo de «Comandos»)."""
@@ -7802,6 +9373,7 @@ class PaginaActualizar(QWidget):
             "comparar_github": self.chk_github.isChecked(),
             "tiempo_max": self.sp_limite.value(),
             "guardar_reporte": self.chk_reporte.isChecked(),
+            "avisar_sonido": self.chk_sonido.isChecked(),
         }
 
     def _opciones_cambiadas(self, *_):
@@ -8134,7 +9706,9 @@ class PaginaActualizar(QWidget):
         self.estado("Listo." if self.salio_bien else "Terminó con avisos.")
 
     def verificar_seleccion(self):
-        claves = self._claves_marcadas()
+        claves = self._claves_a_usar("verificar")
+        if claves is None:
+            return
         if not claves:
             self.error("Marca al menos un paquete.")
             return
@@ -8337,6 +9911,8 @@ class PaginaActualizar(QWidget):
         if not con_firma:
             return True
         tipo, texto = evaluar_firma(firma, v.get("sha256"), codigo)
+        if codigo == CODIGO_SHA_DISTINTO:
+            texto += explicar_enlace_fijo(v.get("url"), p["disponible"])
         v["firma"] = {"tipo": tipo, "texto": texto, "datos": firma}
         if tipo == "sin_firma" and p["id"].lower() in self._sin_firma_aceptados():
             self._aplicar_sin_firma_aceptado(p)
@@ -8358,7 +9934,9 @@ class PaginaActualizar(QWidget):
             self.error("La comprobación de SHA256 de winget está desactivada (InstallerHashOverride). "
                        "Desactiva esa opción antes de actualizar en lote.")
             return
-        claves = self._claves_marcadas()
+        claves = self._claves_a_usar("actualizar")
+        if claves is None:
+            return
         if not claves:
             self.error("Marca al menos un paquete.")
             return
@@ -8441,6 +10019,11 @@ class PaginaActualizar(QWidget):
                 self._poner_estado(p, "omitido", "Omitido: no pasó la verificación")
                 continue
             fila["verificacion"] = v.get("texto") or ""
+            if v.get("incompatible"):       # ya se sabe que winget no puede: no se cierra nada para intentarlo
+                fila["tipo"], fila["texto"] = "omitido", f"Omitido: {v['incompatible']}"
+                self._poner_estado(p, "omitido", "Omitido: winget no puede actualizarlo")
+                self.consola.agregar(f"↷ {p['nombre']}: {v['incompatible']}", "aviso")
+                continue
 
             # 2. ¿Está abierto? (el instalador fallaría o dejaría la actualización a medias)
             p.pop("abierto_por", None)
@@ -8525,6 +10108,26 @@ class PaginaActualizar(QWidget):
                 r = yield self._winget(w, args, True, limite)
                 self._en_curso = None
                 fila["reintentos"] = intento
+            if msi_se_nego_por_usuario(r, p, v) and not self._abortado:
+                self.consola.agregar("Su instalador nuevo va, si no se le dice otra cosa, «solo para tu usuario», y tú "
+                                     "lo tienes para todos los usuarios: se reintenta diciéndoselo (ALLUSERS=1).", "aviso")
+                args = args + ["--custom", "ALLUSERS=1"]
+                self.consola.agregar(comando_visible(args), "suave")
+                self._empezar_paso(prefijo, "Reintentando para todos los usuarios…", instala=True)
+                self._en_curso = p
+                r = yield self._winget(w, args, True, limite)
+                self._en_curso = None
+                fila["ajuste"] = "instalado para todos los usuarios, como ya lo tenías"
+            if r.codigo == CODIGO_PORTABLE_ADMIN and self.es_admin and not (r.abortado or r.tiempo_agotado
+                                                                           or self._abortado):
+                self.consola.agregar("Es un programa portable de tu usuario y winget no lo actualiza con permisos de "
+                                     "administrador: se reintenta sin ellos (a través del Explorador de Windows).",
+                                     "aviso")
+                self._empezar_paso(prefijo, "Reintentando sin permisos de administrador…", instala=True)
+                self._en_curso = p
+                r = yield from self._winget_sin_admin(w, args, limite)
+                self._en_curso = None
+                fila["ajuste"] = "sin permisos de administrador, como pide winget"
             motivo = None
             if r.codigo == 0x8A15002B and not (r.abortado or r.tiempo_agotado or self._abortado):
                 detalles = yield from self._detalles_instalado(w, p)
@@ -8545,6 +10148,8 @@ class PaginaActualizar(QWidget):
                         texto = f"{explicacion[1]} ({codigo_hex(r.codigo)})"
                 if motivo:
                     texto = f"No hay una actualización aplicable. {motivo}"
+                if r.codigo == CODIGO_SHA_DISTINTO:
+                    texto += explicar_enlace_fijo(v.get("url"), p["disponible"])
                 if p.get("abierto_por") and r.codigo in CODIGOS_PROGRAMA_ABIERTO:
                     texto += f" Estaba en uso por: {p['abierto_por']}."
                 if p.get("finalizados"):
@@ -8552,6 +10157,8 @@ class PaginaActualizar(QWidget):
                     fila["finalizados"] = list(p["finalizados"])
                 if fila.get("reintentos") and tipo in ("ok", "reinicio"):
                     texto += f" (a la {fila['reintentos'] + 1}.ª: antes chocó con otra instalación)"
+                if fila.get("ajuste") and tipo in ("ok", "reinicio"):
+                    texto += f" ({fila['ajuste']})"
                 salida_instalador = codigo_salida_instalador(r.texto) if tipo == "error" else None
                 if salida_instalador is not None:
                     texto += f" Código de salida del instalador: {salida_instalador}."
@@ -8590,7 +10197,7 @@ class PaginaActualizar(QWidget):
         else:
             self._completar_reporte(reporte, comprobado=False)
         reporte["fin"] = time.strftime("%Y-%m-%d %H:%M:%S")
-        if opciones["guardar_reporte"]:
+        if opciones["guardar_reporte"] or self.chk_apagar.isChecked():
             self._guardar_reporte(reporte)
 
     @staticmethod
@@ -8598,6 +10205,32 @@ class PaginaActualizar(QWidget):
         v = p["verif"]
         falta_firma = opciones["comprobar_firma"] and not v.get("firma") and p["origen"] in ORIGENES_EN_LOTE
         return bool((opciones["verificar_antes"] and v.get("tipo") is None) or falta_firma)
+
+    def _winget_sin_admin(self, w: str, args: list[str], limite: float | None):
+        """El mismo winget, pero lanzado por el Explorador (que corre sin permisos de administrador)."""
+        privada = Path(tempfile.mkdtemp(prefix="utilidades_"))
+        carpeta = None
+        try:
+            try:
+                carpeta = carpeta_para_explorador()
+                (carpeta / "orden.cmd").write_text(orden_sin_admin(w, args, carpeta), encoding="utf-8", newline="")
+            except (OSError, ValueError) as e:
+                self.consola.agregar(f"No se pudo preparar: {e}", "aviso")
+                return ResultadoProceso(CODIGO_PORTABLE_ADMIN, [], None, True, False, False)
+            r = yield (*comando_powershell(script_sin_admin(carpeta, privada)), True, limite)
+            if r.abortado or r.tiempo_agotado:          # PowerShell solo miraba: hay que cortar a winget aparte
+                try:
+                    pid = int((privada / "pid.txt").read_text(encoding="ascii", errors="ignore").strip())
+                    subprocess.run([os.path.join(os.path.dirname(CMD), "taskkill.exe"), "/T", "/F", "/PID", str(pid)],
+                                   stdin=subprocess.DEVNULL, capture_output=True, creationflags=FLAGS_SIN_VENTANA,
+                                   timeout=10)
+                except (OSError, ValueError, subprocess.TimeoutExpired):
+                    pass
+            return r
+        finally:
+            for x in (carpeta, privada):
+                if x is not None:
+                    shutil.rmtree(x, ignore_errors=True)
 
     def _siguiente_a_preparar(self, claves: list[str], opciones: dict) -> str | None:
         """El primero sin preparar de los que vienen (como mucho ADELANTO_PREPARACION por delante)."""
@@ -8720,9 +10353,12 @@ class PaginaActualizar(QWidget):
         caja.setInformativeText("Su instalador necesita permisos de administrador: si no abriste la app como "
                                 "administrador, es más probable que falle." if como.get("eleva") and not self.es_admin
                                 else "Si prefieres no arriesgarte, actualízalo desde el propio programa o su web.")
-        caja.addButton("Saltar este programa", QMessageBox.ButtonRole.RejectRole)
+        b_saltar = caja.addButton("Saltar este programa", QMessageBox.ButtonRole.RejectRole)
         b_seguir = caja.addButton("Desinstalar y actualizar", QMessageBox.ButtonRole.DestructiveRole)
         caja.setDefaultButton(caja.buttons()[0])
+        if self.chk_apagar.isChecked():
+            contestar_solo(caja, b_saltar, lambda: self._sin_respuesta(p))
+        self._avisar("atencion")
         caja.exec()
         return caja.clickedButton() is b_seguir
 
@@ -8820,8 +10456,15 @@ class PaginaActualizar(QWidget):
 
     def _preguntar_abiertos(self, p: dict, carpeta: str, finalizables: list, intocables: list) -> str:
         dialogo = DialogoProgramaAbierto(self, p["nombre"], carpeta, finalizables, intocables, self.es_admin)
+        if self.chk_apagar.isChecked():
+            contestar_solo(dialogo, dialogo.btn_omitir, lambda: self._sin_respuesta(p))
+        self._avisar("atencion")
         dialogo.exec()
         return dialogo.respuesta
+
+    def _sin_respuesta(self, p: dict):
+        self.consola.agregar(f"↷ {p['nombre']}: no contestaste en {SEGUNDOS_APAGADO} segundos y se apaga al terminar, "
+                             "así que se salta.", "aviso")
 
     def _reiniciar_servicios(self, prefijo: str):
         """Vuelve a iniciar los servicios que se detuvieron para instalar (si el instalador no lo hizo ya)."""
@@ -8860,13 +10503,109 @@ class PaginaActualizar(QWidget):
             self.consola.agregar(f"⚠ No se pudieron volver a iniciar {', '.join(nombres)}: {e}. Se inician al "
                                  "reiniciar Windows.", "aviso")
 
+    def _avisar(self, sonido: str):
+        """
+        «terminado» o «atencion» (la app se queda esperando tu respuesta: además, si estás en otra ventana, su
+        icono parpadea en naranja). Se llama justo antes de abrir la ventana que lo explica y suena un momento
+        después: Windows toca su propio sonido al abrir un aviso, y el segundo cortaría al primero.
+        """
+        if self.sin_dialogos or not self.chk_sonido.isChecked():
+            return
+        QTimer.singleShot(350, lambda: reproducir_sonido(sonido))
+        if sonido != "atencion" or QApplication.applicationState() == Qt.ApplicationState.ApplicationActive:
+            return
+        ventana = self.window()
+        parpadear_en_barra(ventana)
+
+        def al_volver(estado):
+            if estado == Qt.ApplicationState.ApplicationActive:
+                QApplication.instance().applicationStateChanged.disconnect(al_volver)
+                parpadear_en_barra(ventana, False)
+        QApplication.instance().applicationStateChanged.connect(al_volver)
+
     def _al_terminar_actualizacion(self):
         if self._reporte:
             resumen = self._resumen_reporte(self._reporte)
             self.consola.agregar(f"Reporte: {resumen}", "titulo")
             self.estado(resumen)
+            if self._abortado and self.chk_apagar.isChecked():
+                self.chk_apagar.setChecked(False)
+                self.consola.agregar("Cancelaste: el equipo no se apaga.", "aviso")
             if not self.sin_dialogos:
+                if self.chk_apagar.isChecked():
+                    self._programar_apagado(resumen)
+                    return
+                if not self._abortado:
+                    self._avisar("terminado")
                 self._ver_reporte()
+
+    # ─── apagar al terminar ───
+    def _apagar_cambiado(self, activo: bool):
+        if self._flujo is not None and self._modo_flujo == "actualizar":
+            self.consola.agregar(f"Al terminar se apaga el equipo (con {SEGUNDOS_APAGADO} segundos para cancelarlo)."
+                                 if activo else "Al terminar ya no se apaga el equipo.", "aviso" if activo else "suave")
+        elif self.apagando and not activo and self._reloj_apagar.isActive():    # esperaba a otra sección
+            self._reloj_apagar.stop()
+            self.apagando = False
+            self.estado("Ya no se apaga el equipo.")
+
+    def _programar_apagado(self, resumen: str):
+        self._resumen_apagado, self.apagando = resumen, True
+        self._reloj_apagar.start(0)
+
+    def _apagar_si_libre(self):
+        """La cuenta regresiva, cuando ya no haya nada en curso (ej. una copia en «Copiar»)."""
+        if not self.chk_apagar.isChecked():
+            self.apagando = False
+            return
+        ocupadas = self.ventana.tareas_en_curso()
+        if ocupadas:
+            if self._flujo is None:
+                self.estado(f"El equipo se apaga cuando termine: {', '.join(ocupadas)}.")
+            self._reloj_apagar.start(2000)
+            return
+        dialogo = DialogoApagar(self, self._resumen_apagado, lambda: self._avisar("atencion"))
+        QTimer.singleShot(0, self.ventana.mostrarse)        # aunque estuviera minimizada
+        self._avisar("atencion")
+        apagar = dialogo.exec() == QDialog.DialogCode.Accepted
+        self.apagando = False
+        self.chk_apagar.setChecked(False)
+        motivo = None
+        if apagar:
+            self.consola.agregar("Apagando el equipo…", "aviso")
+            self.estado("Apagando el equipo…")
+            self._dejar_reporte_pendiente()
+            self.ventana._guardar_ventana()
+            motivo = apagar_equipo()
+            if motivo is None:
+                return
+            ARCHIVO_REPORTE_PENDIENTE.unlink(missing_ok=True)
+        else:
+            self.consola.agregar("Apagado cancelado.", "suave")
+        self.estado(self._resumen_apagado)
+        if motivo:
+            self.error(f"No se pudo apagar el equipo.\n\n{motivo}")
+        self._ver_reporte()
+
+    def _dejar_reporte_pendiente(self):
+        """El reporte que no vas a alcanzar a ver: sale al volver a abrir la app."""
+        try:
+            ARCHIVO_REPORTE_PENDIENTE.write_text(json.dumps(self._reporte, ensure_ascii=False), encoding="utf-8")
+        except (OSError, TypeError, ValueError) as e:
+            self.consola.agregar(f"No se pudo dejar el reporte para después: {e}", "aviso")
+
+    def _leer_reporte_pendiente(self):
+        try:
+            datos = json.loads(ARCHIVO_REPORTE_PENDIENTE.read_text(encoding="utf-8"))
+            ARCHIVO_REPORTE_PENDIENTE.unlink()
+            resumen = self._resumen_reporte(datos)
+            self._texto_reporte(datos)              # si le falta algo, truena aquí y no al abrirlo
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            return
+        self._reporte = datos
+        self.estado(f"Antes de apagar: {resumen}. Míralo en «Ver último reporte».")
+        self.consola.agregar(f"Resultado de la última vez, antes de apagar el equipo: {resumen}. Los detalles están en "
+                             "«Ver último reporte».", "titulo")
 
     def _actualizar_manual(self):
         clave = self._clave_seleccionada(self.tabla_manual)
@@ -8931,6 +10670,10 @@ class PaginaActualizar(QWidget):
         if v.get("tipo"):
             datos.append(("VERIFICACIÓN", f"{ICONOS_TIPO[v['tipo']]} {v['texto']}",
                           {"ok": "ok", "aviso": "aviso", "sin_firma": "aviso", "error": "error-texto"}.get(v["tipo"])))
+        if p.get("resultado"):
+            tipo, texto = p["resultado"]
+            datos.append(("ESTADO", f"{ICONOS_TIPO.get(tipo, '')} {texto}",
+                          {"ok": "ok", "reinicio": "ok", "error": "error-texto", "info": None}.get(tipo, "aviso")))
         if p["grupo"] == "manual":
             datos.append(("REVISIÓN MANUAL", p["motivo"], "aviso"))
         copiables = [("Copiar enlace de descarga", v["url"])] if v.get("url") else []
@@ -8956,6 +10699,7 @@ class PaginaActualizar(QWidget):
             p["anclado"] = bool(re.search(r"(?<!\S)" + re.escape(f["id"]) + r"(?!\S)", anclados_texto))
             p["grupo"], p["motivo"] = clasificar_paquete(p, seg)
             p["salto"] = salto_de_version(p["instalada"], p["disponible"])
+            p["a_mano"] = motivo_a_mano(p["id"]) if p["grupo"] == "lote" else None
             anterior = previos.get(clave)
             p["verif"] = anterior["verif"] if anterior and anterior["disponible"] == p["disponible"] else {"tipo": None, "texto": ""}
             p["resultado"] = anterior.get("resultado") if anterior else None
@@ -8963,7 +10707,8 @@ class PaginaActualizar(QWidget):
         if self._seleccion_reabierta is not None:
             # Recién reabierta como administrador: lo mismo que estaba marcado en la otra copia
             self._seleccion = {c for c, p in nuevos.items()
-                               if p["id"].lower() in self._seleccion_reabierta and p["grupo"] == "lote"}
+                               if p["id"].lower() in self._seleccion_reabierta and p["grupo"] == "lote"
+                               and not p["a_mano"]}
             self._seleccion_reabierta = None
         elif not self._analizado:
             self._seleccion = {c for c, p in nuevos.items() if self._recomendado(p)}
@@ -8977,7 +10722,7 @@ class PaginaActualizar(QWidget):
         self._llenar_tablas()
 
     def _recomendado(self, p: dict) -> bool:
-        return (p["grupo"] == "lote" and not p["desconocida"] and not p["anclado"]
+        return (p["grupo"] == "lote" and not p["desconocida"] and not p["anclado"] and not p.get("a_mano")
                 and p["id"].lower() not in self._ignorados())
 
     def _visible_en_lote(self, p: dict) -> bool:
@@ -8999,10 +10744,15 @@ class PaginaActualizar(QWidget):
             t.insertRow(r)
             nombre = ItemOrden(p["nombre"])
             nombre.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable | Qt.ItemFlag.ItemIsUserCheckable)
-            nombre.setCheckState(Qt.CheckState.Checked if p["clave"] in self._seleccion else Qt.CheckState.Unchecked)
+            if p["a_mano"]:                 # sin casilla: winget no puede actualizarlo
+                nombre.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable)
+            else:
+                nombre.setCheckState(Qt.CheckState.Checked if p["clave"] in self._seleccion
+                                     else Qt.CheckState.Unchecked)
             nombre.setData(ROL_CLAVE, p["clave"])
             nombre.setData(ROL_ORDEN, p["nombre"].lower())
-            nombre.setToolTip(p["nombre"])
+            nombre.setToolTip(f"{p['nombre']}\nId: {p['id']}\n{version_visible(p['instalada'])} → {p['disponible']}"
+                              f" ({p['salto'][0]})")
             t.setItem(r, COL_NOMBRE, nombre)
             self._celda(t, r, COL_ID, p["id"], p["id"].lower())
             self._celda(t, r, COL_INSTALADA, "desconocida" if p["desconocida"] else p["instalada"],
@@ -9011,14 +10761,20 @@ class PaginaActualizar(QWidget):
                         "winget no puede leer la versión instalada: al actualizar instala la disponible"
                         if p["desconocida"] else None)
             self._celda(t, r, COL_DISPONIBLE, p["disponible"], tuple(numeros_de_version(p["disponible"]) or ()))
-            self._celda(t, r, COL_SALTO, p["salto"][0], p["salto"][1],
-                        "aviso" if p["salto"][0] in ("?", "Formato distinto") else None)
+            fuerte = t.item(r, COL_DISPONIBLE).font()
+            fuerte.setBold(True)
+            t.item(r, COL_DISPONIBLE).setFont(fuerte)
+            salto = p["salto"][0]
+            self._celda(t, r, COL_SALTO, salto, p["salto"][1],
+                        "aviso" if salto in ("?", "Formato distinto") or salto.startswith("Mayor") else None)
             oficial = (self._seguridad or {}).get("origenes", {}).get(p["origen"], {}).get("oficial")
             self._celda(t, r, COL_ORIGEN, p["origen"] + (" ✓" if oficial else ""), p["origen"],
                         None, ORIGENES_OFICIALES.get(p["origen"], ("", "", "", "origen"))[3])
             self._celda(t, r, COL_VERIF, "", 0)
             self._celda(t, r, COL_ESTADO, "", 0)
             self._pintar_fila(t, r, p, p["id"].lower() in ignorados)
+            if p["a_mano"]:
+                self._boton_edge(r, p)
         self._aplicar_orden()
         t.blockSignals(False)
 
@@ -9037,10 +10793,11 @@ class PaginaActualizar(QWidget):
                         "aviso" if p["desconocida"] else None)
             self._celda(m, r, 3, p["disponible"], None)
             self._celda(m, r, 4, p["origen"], None)
-            self._celda(m, r, 5, p["motivo"], None, "aviso", p["motivo"])
+            self._celda(m, r, 5, p["motivo"].split(":")[0].rstrip("."), None, "aviso", ayuda_larga(p["motivo"]))
         n_manual = m.rowCount()
         self.pestanas.setTabText(0, f"Actualizables ({t.rowCount()})")
         self.pestanas.setTabText(1, f"Revisión manual ({n_manual})")
+        self._repartir_columnas()
         self._ajustar_alto(t)
         self._ajustar_alto(m)
         self._mostrar_vacio()
@@ -9067,7 +10824,7 @@ class PaginaActualizar(QWidget):
         v = p["verif"]
         it = t.item(r, COL_VERIF)
         if v.get("tipo"):
-            it.setText(f"{ICONOS_TIPO[v['tipo']]} {v['texto']}")
+            it.setText(f"{ICONOS_TIPO[v['tipo']]} {verificacion_corta(v)}")
             partes = [f"{ICONOS_TIPO.get(t, '•')} {x}" for t, x in v.get("partes") or [(v["tipo"], v["texto"])]]
             if v.get("editor"):
                 partes.append(f"Editor: {v['editor']}")
@@ -9075,9 +10832,12 @@ class PaginaActualizar(QWidget):
                 partes.append(f"Instalador: {v['url']}")
             if v.get("sha256"):
                 partes.append(f"SHA256: {v['sha256']}")
-            it.setToolTip("\n".join(partes))
+            it.setToolTip(ayuda_larga("\n".join(partes)))
+        elif p.get("a_mano"):
+            it.setText("No con winget")
+            it.setToolTip(ayuda_larga(p["a_mano"]))
         else:
-            it.setText("sin verificar")
+            it.setText("Sin verificar")
             it.setToolTip("Se verifica al actualizar (o con «Verificar selección»).")
         it.setData(ROL_ORDEN, orden_de_estado(v.get("tipo")))
         color = color_de(v.get("tipo"))
@@ -9090,16 +10850,16 @@ class PaginaActualizar(QWidget):
         else:
             marcas = []
             if p["desconocida"]:
-                marcas.append("⚠ versión desconocida")
+                marcas.append(("⚠ Versión desconocida", "⚠ winget no sabe qué versión tienes"))
             if p["anclado"]:
-                marcas.append("‖ anclado (winget pin)")
+                marcas.append(("‖ Anclado", "‖ Anclado con winget pin"))
             if p.get("explicito"):
-                marcas.append("requiere actualización explícita")
+                marcas.append(("Solo a mano", "Pide que lo actualices a propósito: winget no lo incluye con los demás"))
             if ignorado:
-                marcas.append("⊘ ignorado")
-            tipo, texto = ("aviso", " · ".join(marcas)) if marcas else (None, "")
-        estado.setText(texto if not res else f"{ICONOS_TIPO.get(tipo, '')} {texto}")
-        estado.setToolTip(texto)
+                marcas.append(("⊘ Ignorado", "⊘ Está en tu lista de ignorados"))
+            tipo, texto = ("aviso", "\n".join(m for _, m in marcas)) if marcas else (None, "")
+        estado.setText(f"{ICONOS_TIPO.get(tipo, '')} {texto_corto(texto)}" if res else " · ".join(m for m, _ in marcas))
+        estado.setToolTip(ayuda_larga(texto) if texto else "")
         estado.setData(ROL_ORDEN, orden_de_estado(tipo))
         color = color_de(tipo)
         estado.setForeground(color if color is not None else color_de("omitido"))
@@ -9111,16 +10871,28 @@ class PaginaActualizar(QWidget):
                 return r
         return -1
 
+    def _boton_edge(self, r: int, p: dict):
+        """En la columna de estado: el botón, o el resultado en cuanto lo haya."""
+        if p.get("resultado"):
+            self.tabla.removeCellWidget(r, COL_ESTADO)
+        elif self.tabla.cellWidget(r, COL_ESTADO) is None:
+            b = boton("Actualizar Edge", "en-tabla", p["a_mano"])
+            b.clicked.connect(lambda _=False, c=p["clave"]: self._actualizar_edge(c))
+            self.tabla.setCellWidget(r, COL_ESTADO, b)
+
     def _refrescar_fila(self, p: dict):
         r = self._fila_de(p["clave"])
         if r >= 0:
             self.tabla.blockSignals(True)
             self._pintar_fila(self.tabla, r, p, p["id"].lower() in self._ignorados())
+            if p.get("a_mano"):
+                self._boton_edge(r, p)
             self.tabla.blockSignals(False)
 
     def _poner_estado(self, p: dict, tipo: str, texto: str):
         p["resultado"] = (tipo, texto)
         self._refrescar_fila(p)
+        self.pendientes_cambiaron.emit(self.pendientes())
 
     @staticmethod
     def _clave_de_fila(t: QTableWidget, r: int) -> str | None:
@@ -9139,6 +10911,36 @@ class PaginaActualizar(QWidget):
             if it is not None and it.checkState() == Qt.CheckState.Checked:
                 claves.append(it.data(ROL_CLAVE))
         return claves
+
+    def _ocultas_por_buscador(self) -> set[str]:
+        """Las marcadas que no se ven porque el buscador las esconde."""
+        return {self._clave_de_fila(self.tabla, r) for r in range(self.tabla.rowCount())
+                if self.tabla.isRowHidden(r)} & set(self._claves_marcadas())
+
+    def _claves_a_usar(self, accion: str) -> list[str] | None:
+        """Las marcadas; si el buscador esconde alguna, pregunta si también cuentan (None = cancelar)."""
+        claves = self._claves_marcadas()
+        escondidas = self._ocultas_por_buscador()
+        ocultas = [c for c in claves if c in escondidas]
+        if not ocultas or self.sin_dialogos:
+            return claves
+        a_la_vista = [c for c in claves if c not in ocultas]
+        nombres = [f"• {self._paquetes[c]['nombre']}" for c in ocultas[:10]]
+        if len(ocultas) > 10:
+            nombres.append(f"… y {len(ocultas) - 10} más")
+        caja = QMessageBox(self)
+        caja.setIcon(QMessageBox.Icon.Question)
+        caja.setWindowTitle(APP_NOMBRE)
+        caja.setText(f"El buscador esconde {len(ocultas)} que también marcaste:\n\n" + "\n".join(nombres)
+                     + f"\n\n¿Qué quieres {accion}?")
+        solo = caja.addButton(f"Solo lo que se ve ({len(a_la_vista)})", QMessageBox.ButtonRole.AcceptRole)
+        solo.setEnabled(bool(a_la_vista))
+        todas = caja.addButton(f"Todo lo marcado ({len(claves)})", QMessageBox.ButtonRole.ActionRole)
+        cancelar = caja.addButton("Cancelar", QMessageBox.ButtonRole.RejectRole)
+        caja.setDefaultButton(solo if a_la_vista else cancelar)
+        caja.setEscapeButton(cancelar)
+        caja.exec()
+        return {solo: a_la_vista, todas: claves}.get(caja.clickedButton())
 
     def _item_cambiado(self, it: QTableWidgetItem):
         if it.column() != COL_NOMBRE:
@@ -9168,6 +10970,8 @@ class PaginaActualizar(QWidget):
             it = self.tabla.item(r, COL_NOMBRE)
             clave = it.data(ROL_CLAVE)
             p = self._paquetes[clave]
+            if p["a_mano"]:
+                continue
             actual = it.checkState() == Qt.CheckState.Checked
             nuevo = {"todas": True, "ninguna": False, "invertir": not actual,
                      "recomendadas": self._recomendado(p)}[como]
@@ -9185,6 +10989,8 @@ class PaginaActualizar(QWidget):
                 nombre, id_ = t.item(r, 0), t.item(r, 1)
                 visible = not texto or any(texto in (x.text().lower() if x else "") for x in (nombre, id_))
                 t.setRowHidden(r, not visible)
+        if self._analizado:
+            self._actualizar_resumen()
 
     def _aplicar_orden(self):
         _, col, orden = ORDENES_ACTUALIZAR[max(self.combo_orden.currentIndex(), 0)]
@@ -9210,6 +11016,12 @@ class PaginaActualizar(QWidget):
         t.selectRow(it.row())
         v = p["verif"]
         menu = QMenu(self)
+        if p.get("a_mano"):
+            menu.addAction("Actualizar Edge", lambda: self._actualizar_edge(clave)).setEnabled(self._flujo is None)
+            menu.addAction("Abrir su página de actualización en Edge",
+                           self._abrir_pagina_edge).setEnabled(self._flujo is None)
+            menu.addAction("Actualizar a mano…", lambda: self._actualizar_a_mano(clave))
+            menu.addSeparator()
         if v.get("url"):
             a = menu.addAction(f"Copiar enlace de descarga ({dominio(v['url'])})",
                                lambda: self._copiar(v["url"], "Enlace de descarga copiado"))
@@ -9219,8 +11031,9 @@ class PaginaActualizar(QWidget):
         else:
             a = menu.addAction("Copiar enlace de descarga (lee el manifiesto)", lambda: self._copiar_enlace(clave))
             a.setEnabled(self._flujo is None and bool(self._seguridad))
-        menu.addAction("Copiar comando", lambda: self._copiar(comando_visible(self._args_actualizar(p)),
-                                                               "Comando copiado"))
+        if not p.get("a_mano"):
+            menu.addAction("Copiar comando", lambda: self._copiar(comando_visible(self._args_actualizar(p)),
+                                                                   "Comando copiado"))
         menu.addAction("Copiar Id", lambda: self._copiar(p["id"], "Id copiado"))
         menu.addSeparator()
         menu.addAction("Ver detalles (winget show)", lambda: self._detalles(clave))
@@ -9234,6 +11047,110 @@ class PaginaActualizar(QWidget):
                 menu.addAction("Ignorar este paquete", lambda: self._ignorar(p["id"], True))
         menu.setToolTipsVisible(True)
         menu.exec(t.viewport().mapToGlobal(pos))
+
+    def _actualizar_edge(self, clave: str):
+        """Edge con su propio actualizador. Si no se puede, explica por qué y cómo hacerlo a mano."""
+        p = self._paquetes.get(clave)
+        if p is None:
+            return
+        if self._flujo is not None:
+            self.estado("Espera a que termine lo que está en curso.")
+            return
+        self._res_edge = None
+
+        def al_terminar():
+            if self._res_edge is None:                  # cancelado
+                return
+            tipo, texto = self._res_edge
+            self.estado(f"{ICONOS_TIPO[tipo]} {p['nombre']}: {texto}")
+            if self.chk_apagar.isChecked() and not self.sin_dialogos:
+                self._programar_apagado(f"{p['nombre']}, {texto_corto(texto).lower()}")
+            elif tipo == "error":
+                self._avisar("atencion")
+                self._actualizar_a_mano(clave, texto)
+            else:
+                self._avisar("terminado")
+        self._iniciar_flujo(self._flujo_edge(p), "edge", "Preguntando al actualizador de Edge…", al_terminar)
+
+    def _flujo_edge(self, p: dict):
+        antes = version_edge()
+        self.consola.agregar(f"▶ {p['nombre']}: con su propio actualizador, el de {URL_ACTUALIZAR_EDGE}", "titulo")
+        self._poner_estado(p, "info", "Actualizando…")
+        self._descarga, self._sitio_descarga = None, ""
+        self._en_curso = p
+        programa, args = comando_powershell(script_edge())
+        r = yield programa, args, True, LIMITE_EDGE
+        self._en_curso = None
+        if r.abortado:
+            p["resultado"] = None
+            self._refrescar_fila(p)
+            self.consola.agregar("Cancelado. Si Edge ya se estaba instalando, su servicio termina por su cuenta.", "aviso")
+            return
+        if r.datos is None:
+            for linea in r.lineas[-5:]:
+                self.consola.agregar(linea, "suave")
+        tipo, texto = self._res_edge = interpretar_edge(r.datos, antes, version_edge())
+        self.salio_bien = tipo != "error"
+        self.consola.agregar(f"{ICONOS_TIPO[tipo]} {p['nombre']}: {texto}", tipo)
+        if tipo == "error":
+            p["resultado"] = None                       # vuelve el botón, para reintentar
+            self._refrescar_fila(p)
+        else:
+            self._poner_estado(p, tipo, texto)
+
+    def _abrir_pagina_edge(self):
+        """Abre Edge, pega edge://settings/help en su barra y pulsa Entrar."""
+        if self._flujo is not None:
+            self.estado("Espera a que termine lo que está en curso.")
+            return
+        resultado = {}
+
+        def flujo():
+            QApplication.clipboard().setText(URL_ACTUALIZAR_EDGE)
+            r = yield EnHilo(abrir_pagina_en_edge)
+            resultado["r"] = r if isinstance(r, str) else f"error: {r}"
+            self.salio_bien = r == "ok"
+
+        def al_terminar():
+            r = resultado.get("r")
+            if r == "ok":
+                self.estado("✓ Edge abierto en su página de actualización: ahí busca la versión nueva y la instala.")
+            elif r == "sin_edge":
+                self.error(f"No se pudo abrir Edge. Ábrelo tú y pega {URL_ACTUALIZAR_EDGE} en su barra.")
+            elif r is not None:
+                self._avisar("atencion")
+                self.error("No se pudo confirmar que la página se abriera (¿cambiaste de ventana?).\n\n"
+                           f"La dirección está copiada: pégala en la barra de Edge (Ctrl+V) y pulsa Entrar.\n{URL_ACTUALIZAR_EDGE}")
+        self._iniciar_flujo(flujo(), "edge", "Abriendo Edge: no toques el teclado un momento…", al_terminar)
+
+    def _actualizar_a_mano(self, clave: str, motivo: str = ""):
+        """
+        La página de Edge, por si su botón falla. Edge no deja que otro programa se la abra (al pasarle
+        edge://settings/help abre una pestaña vacía): se pega en su barra, aquí mismo o a mano.
+        """
+        p = self._paquetes.get(clave)
+        if p is None or self.sin_dialogos:
+            return
+        caja = QMessageBox(self)
+        caja.setIcon(QMessageBox.Icon.Information)
+        caja.setWindowTitle(APP_NOMBRE)
+        caja.setText((f"{motivo}\n\nPuedes hacerlo desde Edge" if motivo
+                      else f"«{p['nombre']}» también se actualiza desde el propio Edge") +
+                     f", en {URL_ACTUALIZAR_EDGE}:\n\n"
+                     "• Abrirla por mí: abre Edge, pega la dirección y pulsa Entrar. No toques el teclado unos segundos.\n"
+                     "• Copiar y abrir Edge: la pegas tú en la barra (Ctrl+V) y pulsas Entrar.")
+        caja.setInformativeText("Edge busca ahí su versión nueva y la instala; al final pide reiniciarse.")
+        b_sola = caja.addButton("Abrirla por mí", QMessageBox.ButtonRole.AcceptRole)
+        b_copiar = caja.addButton("Copiar y abrir Edge", QMessageBox.ButtonRole.ActionRole)
+        caja.addButton("Cerrar", QMessageBox.ButtonRole.RejectRole)
+        caja.setDefaultButton(b_sola)
+        caja.exec()
+        if caja.clickedButton() is b_sola:
+            self._abrir_pagina_edge()
+        elif caja.clickedButton() is b_copiar:
+            self._copiar(URL_ACTUALIZAR_EDGE, "Copiado, pégalo en la barra de Edge")
+            if not abrir_edge():
+                self.error(f"No se pudo abrir Edge. Ábrelo tú y pega {URL_ACTUALIZAR_EDGE} en su barra.")
 
     def _copiar(self, texto: str, aviso: str):
         QApplication.clipboard().setText(texto)
@@ -9292,6 +11209,7 @@ class PaginaActualizar(QWidget):
         while self.fila_resumen.count():
             item = self.fila_resumen.takeAt(0)
             if item.widget():
+                item.widget().hide()            # deleteLater() espera: sin esto podría verse un instante
                 item.widget().deleteLater()
         for texto, clase in chips:
             c = QLabel(texto)
@@ -9300,6 +11218,7 @@ class PaginaActualizar(QWidget):
         self.fila_resumen.addStretch(1)
 
     def _actualizar_resumen(self):
+        self.pendientes_cambiaron.emit(self.pendientes())
         if not self._analizado:
             self._poner_chips([])
             return
@@ -9313,6 +11232,9 @@ class PaginaActualizar(QWidget):
         chips = []
         if self._paquetes:
             chips = [(f"{len(visibles)} actualizables", "chip-info"), (f"{sel} seleccionadas", "chip-primario")]
+            ocultas = len(self._ocultas_por_buscador())
+            if ocultas:
+                chips.append((f"⚠ {ocultas} seleccionadas que el buscador no muestra", "chip-aviso"))
             if marcados:
                 chips.append((f"⚠ {marcados} marcadas", "chip-aviso"))
             if manual:
@@ -9476,10 +11398,12 @@ class PaginaActualizar(QWidget):
         elif "aviso" in tipos:
             texto, clase = "⚠ Seguridad: con avisos", "chip-aviso"
         else:
-            texto, clase = "✓ winget original y SHA256 obligatorio", "chip-ok"
+            texto, clase = "✓ Seguridad: todo bien", "chip-ok"
         self.chip_seguridad.setText(texto)
+        self.chip_seguridad.setToolTip("Los detalles están abajo, en «Seguridad»")
         self.chip_seguridad.setProperty("class", clase)
         refrescar_estilo(self.chip_seguridad)
+        self._acomodar()
 
     # ─── reporte ───
     def _completar_reporte(self, reporte: dict, comprobado: bool = True):
@@ -9568,6 +11492,11 @@ class PaginaActualizar(QWidget):
     def reintentar(self, ids: list[str]):
         """Desde el reporte: vuelve a marcar solo esos paquetes y pide confirmación para actualizarlos."""
         buscados = {i.lower() for i in ids}
+        if not self._analizado and self._flujo is None:     # un reporte de antes de apagar: primero hay que buscar
+            self._seleccion_reabierta = buscados
+            self.consola.agregar("Primero se busca de nuevo; al terminar quedan marcados los que faltaron.", "suave")
+            self.analizar()
+            return
         claves = [c for c, p in self._paquetes.items() if p["id"].lower() in buscados and p["grupo"] == "lote"]
         if not claves or self._flujo is not None:
             return
@@ -9901,8 +11830,8 @@ class ActualizadorApp(QObject):
     la última vez) o con «Buscar ahora»: una sola consulta pequeña, en otro hilo y con ETag (si nada cambió,
     GitHub responde 304 y no gasta de su límite de 60 por hora). Sin internet no dice nada al abrir.
     """
-    cambio = pyqtSignal()
-    _respuesta = pyqtSignal(object)
+    cambio = Signal()
+    _respuesta = Signal(object)
 
     def __init__(self, config: Config, parent=None):
         super().__init__(parent)
@@ -10391,7 +12320,7 @@ class PaginaAcerca(QWidget):
             ("VERSIÓN", APP_VERSION),
             ("EJECUCIÓN", forma_de_ejecucion()),
             ("PYTHON", sys.version.split()[0]),
-            ("INTERFAZ", f"PyQt6 {PYQT_VERSION_STR} (GPL v3) · Qt {QT_VERSION_STR} (LGPL v3)"),
+            ("INTERFAZ", f"PySide6 {PYSIDE_VERSION} · Qt {qVersion()} (LGPL v3)"),
             ("CONFIGURACIÓN", str(CONFIG_PATH)),
             ("REGISTROS", str(CARPETA_REGISTROS)),
         ]
@@ -10424,12 +12353,13 @@ class PaginaAcerca(QWidget):
             "SIN NINGUNA GARANTÍA; ni siquiera la garantía implícita de COMERCIABILIDAD o IDONEIDAD PARA UN "
             "PROPÓSITO PARTICULAR.", "suave"))
         lay.addWidget(etiqueta(
-            f"El logo de la app y el avatar de {APP_AUTOR} NO están bajo la GPL: © {APP_ANIO} {APP_AUTOR_NOMBRE}, "
-            "todos los derechos reservados. Se pueden compartir sin modificar solo junto con este programa; "
-            "las versiones modificadas deben usar imágenes propias.", "suave"))
+            f"El logo de la app y el avatar de {APP_AUTOR} NO están bajo la GPL: tienen condiciones propias (botón "
+            "«Logo y avatar»). Se pueden compartir sin modificar junto con este programa y mostrar en capturas y "
+            "reseñas; las versiones modificadas deben usar imágenes propias. El dibujo original del avatar es de "
+            "Nathan Brown (Room122).", "suave"))
         lay.addWidget(etiqueta(
-            f"Usa PyQt6 {PYQT_VERSION_STR} (GPL v3) y Qt {QT_VERSION_STR} (LGPL v3). Robocopy, PowerShell y "
-            "winget son programas de Windows que la app solo ejecuta; no van incluidos.", "suave"))
+            f"Usa PySide6 {PYSIDE_VERSION} y Qt {qVersion()}, de The Qt Company, bajo la GNU LGPL v3. Robocopy, PowerShell "
+            "y winget son programas de Windows que la app solo ejecuta; no van incluidos.", "suave"))
         botones = QHBoxLayout()
         botones.setSpacing(SPACING_SM)
         b = boton("Ver licencia", tooltip="Texto completo de la GNU GPL v3")
@@ -10442,7 +12372,7 @@ class PaginaAcerca(QWidget):
             "LICENCIA_LOGO_Y_AVATAR.txt", "Logo y avatar: condiciones de uso", None))
         b.setVisible(archivo_legal("LICENCIA_LOGO_Y_AVATAR.txt") is not None)
         botones.addWidget(b)
-        b = boton("Avisos de terceros", "fantasma", "Licencias de PyQt6, Qt, sip y Python incluidos en el .exe")
+        b = boton("Avisos de terceros", "fantasma", "Licencias de PySide6, Qt y Python incluidos en el .exe")
         b.clicked.connect(lambda: self._ver_archivo_legal("THIRD_PARTY_NOTICES.txt", "Avisos de terceros", None))
         b.setVisible(archivo_legal("THIRD_PARTY_NOTICES.txt") is not None)   # solo existe en la versión compilada
         botones.addWidget(b)
@@ -10518,48 +12448,10 @@ class VentanaPrincipal(QMainWindow):
         self.f_mono = elegir_fuente(FUENTES_MONO)
         app.setFont(QFont(self.f_cuerpo, 10))
 
-        raiz = QWidget()
-        raiz.setObjectName("raiz")
-        v = QVBoxLayout(raiz)
-        v.setContentsMargins(0, 0, 0, 0)
-        v.setSpacing(0)
-
-        barra = QFrame()
-        barra.setObjectName("barraSuperior")
-        h = QHBoxLayout(barra)
-        h.setContentsMargins(SPACING_LG, SPACING_MD, SPACING_LG, SPACING_MD)
-        h.setSpacing(SPACING_MD)
-        dpr = self.devicePixelRatioF() or 1.0
-        logo = QLabel()
-        logo.setPixmap(pixmap_escalado("logo_app.png", 32, dpr))
-        h.addWidget(logo)
-        titulo = QLabel(APP_NOMBRE)
-        titulo.setProperty("class", "titulo-app")
-        h.addWidget(titulo)
-        sub = etiqueta("Copiar · Organizar · Listar rutas · Entornos Python · Licencias · Actualizaciones", "suave")
-        sub.setWordWrap(False)
-        sub.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-        h.addWidget(sub, 1)
-        # Creador: avatar + nombre; abre «Acerca de»
-        self.btn_creador = boton(f"  {APP_AUTOR}", "creador",
-                                 f"Creado por {APP_AUTOR_NOMBRE} ({APP_AUTOR}) · Acerca de")
-        avatar = pixmap_circular("avatar_DoMiN.jpg", 24, dpr)
-        if not avatar.isNull():
-            self.btn_creador.setIcon(QIcon(avatar))
-            self.btn_creador.setIconSize(QSize(24, 24))
-        self.btn_creador.clicked.connect(lambda: self.tabs.setCurrentWidget(self.pagina_acerca))
-        h.addWidget(self.btn_creador)
-        self.btn_tema = boton("", "fantasma", "Cambiar entre tema claro y oscuro")
-        self.btn_tema.clicked.connect(self.alternar_tema)
-        h.addWidget(self.btn_tema)
-        v.addWidget(barra)
-        self.aviso_app = AvisoApp()
-        v.addWidget(self.aviso_app)
-        self.actualizador.cambio.connect(self._refrescar_aviso_app)
-
+        self.partes_registro: dict[float, float] = {}       # las que cambiaste arrastrando (ver Pagina.PARTE_REGISTRO)
         self.tabs = QTabWidget()
         self.tabs.setDocumentMode(True)
-        self.tabs.tabBar().setDrawBase(False)   # Fusion dibuja una línea clara que no sigue el tema
+        self.tabs.tabBar().setVisible(False)        # se cambia de página con el menú de la izquierda
         self.paginas = [
             ("Copiar", PaginaCopiar(self)),
             ("Organizar", PaginaOrganizar(self)),
@@ -10572,15 +12464,141 @@ class VentanaPrincipal(QMainWindow):
         self.paginas.append(("Acerca de", self.pagina_acerca))
         for nombre, pagina in self.paginas:
             self.tabs.addTab(pagina, nombre)
+
+        raiz = QWidget()
+        raiz.setObjectName("raiz")
+        h = QHBoxLayout(raiz)
+        h.setContentsMargins(0, 0, 0, 0)
+        h.setSpacing(0)
+        h.addWidget(self._crear_menu())
+        v = QVBoxLayout()
+        v.setSpacing(0)
+        self.aviso_app = AvisoApp()
+        v.addWidget(self.aviso_app)
+        self.actualizador.cambio.connect(self._refrescar_aviso_app)
         v.addWidget(self.tabs, 1)
+        h.addLayout(v, 1)
         self.setCentralWidget(raiz)
+        self.tabs.currentChanged.connect(self._marcar_en_menu)
+        self._marcar_en_menu(self.tabs.currentIndex())
 
         idx = self.config.datos.get("pestana", 0)
         if isinstance(idx, int) and 0 <= idx < self.tabs.count():
             self.tabs.setCurrentIndex(idx)
         self.aplicar_tema(self.config.datos["tema"])
+        self._despierta = False
+        self._reloj_suspension = QTimer(self)
+        self._reloj_suspension.setInterval(3000)
+        self._reloj_suspension.timeout.connect(self._cuidar_suspension)
+        self._reloj_suspension.start()
         if self.config.error:
             self.paginas[0][1].consola.agregar(self.config.error, "aviso")
+
+    # Menú: (título del grupo, [(página, icono, ayuda)]). «ESTA APP» va aparte, abajo: así las actualizaciones de
+    # tus programas no se confunden con las de la propia app, que están en «Acerca de»
+    ANCHO_MENU = 212
+    GRUPOS_MENU = (
+        ("ARCHIVOS", (("Copiar", "copiar", "Copiar carpetas con robocopy"),
+                      ("Organizar", "organizar", "Reunir archivos en una carpeta por extensión"),
+                      ("Listar rutas", "rutas", "Guardar en un .txt las rutas de una carpeta"))),
+        ("PYTHON", (("Info entorno", "entorno", "Versiones de los paquetes de un entorno"),
+                    ("Licencias", "licencias", "Licencias de los paquetes de un entorno"))),
+        ("PROGRAMAS DE TU PC", (("Actualizaciones", "actualizar", "Actualizar con winget los programas instalados "
+                                                                  "en tu PC. El número es cuántas faltan."),)),
+        ("ESTA APP", (("Acerca de", "acerca", "Versión, licencia y actualizaciones de Utilidades de archivos"),)),
+    )
+
+    def _crear_menu(self) -> QFrame:
+        menu = QFrame()
+        menu.setObjectName("menuLateral")
+        menu.setFixedWidth(self.ANCHO_MENU)
+        m = QVBoxLayout(menu)
+        m.setContentsMargins(SPACING_SM, SPACING_MD, SPACING_SM, SPACING_SM + SPACING_XS)
+        m.setSpacing(2)
+        dpr = self.devicePixelRatioF() or 1.0
+        marca = QHBoxLayout()
+        marca.setContentsMargins(SPACING_SM, 0, 0, 0)
+        marca.setSpacing(SPACING_SM + SPACING_XS)
+        logo = QLabel()
+        logo.setPixmap(pixmap_escalado("logo_app.png", 32, dpr))
+        marca.addWidget(logo)
+        textos = QVBoxLayout()
+        textos.setSpacing(0)
+        nombre = QLabel("Utilidades")
+        nombre.setProperty("class", "titulo-card")
+        textos.addWidget(nombre)
+        version = etiqueta(f"de archivos · {APP_VERSION}", "suave")
+        version.setWordWrap(False)
+        textos.addWidget(version)
+        marca.addLayout(textos, 1)
+        m.addLayout(marca)
+
+        indices = {nombre: i for i, (nombre, _) in enumerate(self.paginas)}
+        self.grupo_menu = QButtonGroup(self)            # siempre hay uno marcado, aunque pulses el mismo
+        self.grupo_menu.setExclusive(True)
+        self.iconos_menu: list[tuple[QPushButton, str]] = []
+        for titulo, paginas in self.GRUPOS_MENU:
+            if titulo == "ESTA APP":
+                m.addStretch(1)
+                linea = QFrame()
+                linea.setObjectName("lineaMenu")
+                m.addWidget(linea)
+            m.addWidget(etiqueta(titulo, "grupo-menu"))
+            for pagina, dibujo, ayuda in paginas:
+                b = boton(f"  {pagina}", "menu", ayuda)
+                b.setAccessibleName(pagina)
+                b.setCheckable(True)
+                b.setFocusPolicy(Qt.FocusPolicy.TabFocus)       # el marco de foco, solo con el teclado
+                b.setIconSize(QSize(18, 18))
+                self.grupo_menu.addButton(b, indices[pagina])
+                self.iconos_menu.append((b, dibujo))
+                m.addWidget(b)
+        self.grupo_menu.idClicked.connect(self.tabs.setCurrentIndex)
+
+        # Cuántas actualizaciones faltan, dentro del botón y a la derecha
+        b = self.grupo_menu.button(indices["Actualizaciones"])
+        dentro = QHBoxLayout(b)
+        dentro.setContentsMargins(0, 0, SPACING_SM + SPACING_XS, 0)
+        dentro.addStretch(1)
+        self.insignia = QLabel()
+        self.insignia.setProperty("class", "insignia")
+        self.insignia.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.insignia.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.insignia.setVisible(False)
+        dentro.addWidget(self.insignia)
+        self.paginas[indices["Actualizaciones"]][1].pendientes_cambiaron.connect(self._poner_insignia)
+
+        self.btn_tema = boton("", "menu", "Cambiar entre tema claro y oscuro")
+        self.btn_tema.setIconSize(QSize(18, 18))
+        self.btn_tema.clicked.connect(self.alternar_tema)
+        m.addWidget(self.btn_tema)
+        m.addSpacing(SPACING_XS)
+        self.btn_creador = boton(f"  {APP_AUTOR}", "creador",
+                                 f"Creado por {APP_AUTOR_NOMBRE} ({APP_AUTOR}) · Acerca de")
+        avatar = pixmap_circular("avatar_DoMiN.jpg", 24, dpr)
+        if not avatar.isNull():
+            self.btn_creador.setIcon(QIcon(avatar))
+            self.btn_creador.setIconSize(QSize(24, 24))
+        self.btn_creador.clicked.connect(lambda: self.tabs.setCurrentWidget(self.pagina_acerca))
+        m.addWidget(self.btn_creador)
+        return menu
+
+    def _marcar_en_menu(self, indice: int):
+        b = self.grupo_menu.button(indice)
+        if b is not None:
+            b.setChecked(True)
+
+    def _poner_insignia(self, faltan: int):
+        self.insignia.setText(str(faltan))
+        self.insignia.setVisible(faltan > 0)
+
+    def _pintar_iconos(self):
+        for b, dibujo in self.iconos_menu:
+            b.setIcon(icono(dibujo, f"{dibujo}_activo"))
+        oscuro = self.config.datos["tema"] == "oscuro"
+        self.btn_tema.setIcon(icono("sol" if oscuro else "luna"))
+        self.btn_tema.setText("  Tema claro" if oscuro else "  Tema oscuro")
+        dict(self.paginas)["Actualizaciones"].pintar_iconos()
 
     def aplicar_tema(self, tema: str):
         self.config.datos["tema"] = tema
@@ -10588,8 +12606,7 @@ class VentanaPrincipal(QMainWindow):
         self.app.setPalette(paleta_qt(p))
         self.app.setStyleSheet(construir_qss(p, preparar_iconos(p, tema),
                                              self.f_cuerpo, self.f_titulo, self.f_mono))
-        self.btn_tema.setText("☀  Tema claro" if tema == "oscuro" else "☾  Tema oscuro")
-        self.btn_tema.setMinimumWidth(self.btn_tema.sizeHint().width() + SPACING_MD)
+        self._pintar_iconos()
 
     def alternar_tema(self):
         self.aplicar_tema("claro" if self.config.datos["tema"] == "oscuro" else "oscuro")
@@ -10613,6 +12630,23 @@ class VentanaPrincipal(QMainWindow):
         alto = min(860, int(area.height() * 0.90))
         self.resize(ancho, alto)
         self.move(area.x() + (area.width() - ancho) // 2, area.y() + (area.height() - alto) // 2)
+
+    def mostrarse(self):
+        """Se abrió la app otra vez: en vez de otra copia, esta pasa al frente (también si estaba minimizada)."""
+        self.setWindowState((self.windowState() & ~Qt.WindowState.WindowMinimized) | Qt.WindowState.WindowActive)
+        self.show()
+        ventana = QApplication.activeModalWidget() or self
+        ventana.raise_()
+        ventana.activateWindow()
+        if ES_WINDOWS:
+            traer_al_frente(int(ventana.winId()))
+
+    def _cuidar_suspension(self):
+        """Mientras haya algo en curso en cualquier sección (o falte apagarla), la PC no se duerme sola."""
+        ocupada = bool(self.tareas_en_curso()) or any(getattr(p, "apagando", False) for _, p in self.paginas)
+        if ocupada != self._despierta:
+            self._despierta = ocupada
+            mantener_despierta(ocupada)
 
     def tareas_en_curso(self) -> list[str]:
         return [n for n, p in self.paginas if p.ocupada()]
@@ -10716,7 +12750,7 @@ def autoprueba(app: QApplication, ventana: VentanaPrincipal) -> int:
     Deja autoprueba.json en UTILIDADES_DATOS o junto al .exe. Código de salida 0 = todo bien.
     """
     import faulthandler
-    from PyQt6.QtGui import QImageReader
+    from PySide6.QtGui import QImageReader
 
     if _REGISTRO_FALLOS["archivo"] is not None:
         # Si algo se queda colgado, deja la pila en fallo_grave.log y termina
@@ -10724,7 +12758,8 @@ def autoprueba(app: QApplication, ventana: VentanaPrincipal) -> int:
     ventana.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
     ventana.show()
     pag = dict(ventana.paginas)
-    pag["Actualizaciones"].sin_dialogos = True
+    for pagina in pag.values():
+        pagina.sin_dialogos = True
     pruebas: dict[str, dict] = {}
     # Latido cada 10 ms mientras la app trabaja: si tarda mucho más en llegar, la
     # interfaz estuvo trabada ese tiempo
@@ -11052,9 +13087,139 @@ def autoprueba(app: QApplication, ventana: VentanaPrincipal) -> int:
             destino = tmp / "Organizado"
             p.lanzar(tarea_organizar, (p._por_ext, [".pdf"], str(destino), False, True), p._organizado)
             esperar(p, 60)
-            registrar("organizar", (destino / "pdf" / "documento.pdf").exists() and (origen / "documento.pdf").exists(),
-                      extensiones=sorted(p._por_ext or {}))
+            registrar("organizar", (destino / "pdf" / "documento.pdf").exists() and (origen / "documento.pdf").exists()
+                      and p.rb_copiar.isChecked(), extensiones=sorted(p._por_ext or {}))
         probar("organizar", organizar)
+
+        # 3b. Organizar: mover y deshacer, también si algo cambió entre medio
+        def organizar_deshacer():
+            p = pag["Organizar"]
+            fuente, destino = tmp / "mover", tmp / "movidos" / "aqui"
+            diario = tmp / "diario.jsonl"
+            nombres = [r"a\uno.txt", r"a\b\dos.txt", r"c\uno.txt", r"c\tres.md", "cuatro.txt", "cinco.txt"]
+            for n in nombres:
+                (fuente / n).parent.mkdir(parents=True, exist_ok=True)
+                (fuente / n).write_text(n, encoding="utf-8")
+            por_ext = {".txt": [str(fuente / n) for n in nombres if n.endswith(".txt")], ".md": [str(fuente / nombres[3])]}
+            p.lanzar(tarea_organizar, (por_ext, [".txt", ".md"], str(destino), True, True, diario), p._organizado)
+            esperar(p, 60)
+            movidos = sorted(x.name for x in destino.rglob("*.*"))
+            vacia = not any(x.is_file() for x in fuente.rglob("*"))
+            (destino / "txt" / "cinco.txt").unlink()                        # la borraste
+            (fuente / "cuatro.txt").write_text("otro", encoding="utf-8")    # pusiste otro en su lugar
+            with open(diario, "a", encoding="utf-8") as fh:
+                fh.write('{"de": "a medias')                                # la app se cerró al escribir
+            p.lanzar(tarea_deshacer, (diario,), p._deshecho)
+            esperar(p, 60)
+            bien = [n for n in nombres[:4] if (fuente / n).is_file() and (fuente / n).read_text(encoding="utf-8") == n]
+            registrar("organizar_deshacer", movidos == ["cinco.txt", "cuatro.txt", "dos.txt", "tres.md", "uno.txt", "uno_1.txt"]
+                      and vacia and len(bien) == 4 and (fuente / "cuatro.txt").read_text(encoding="utf-8") == "otro"
+                      and (fuente / "cuatro_1.txt").read_text(encoding="utf-8") == "cuatro.txt"
+                      and not (tmp / "movidos").exists() and not diario.exists(), movidos=movidos, devueltos=bien)
+        probar("organizar_deshacer", organizar_deshacer)
+
+        # 3c. Lo que evita perder archivos: carpetas delicadas, espacio, reemplazos y el buscador
+        def protecciones():
+            fallos = []
+            base = tmp / "delicadas"
+            limpia = [str(base / "fotos" / f"{i}.jpg") for i in range(3)]
+            repo = [str(base / "repo" / ".git" / "config"), str(base / "repo" / "src" / "x.py")]
+            venv = [str(base / "venv" / "pyvenv.cfg"), str(base / "venv" / "Lib" / "y.py")]
+            programa = [str(base / "prog" / "a.dll"), str(base / "prog" / "datos" / "z.ini")]
+            todos = limpia + repo + venv + programa
+            guardado = {v: os.environ.get(v) for v in ("LOCALAPPDATA",)}
+            os.environ["LOCALAPPDATA"] = str(tmp / "nadie" / "Local")       # %TEMP% está dentro de AppData
+            try:
+                casos = {"fotos": (limpia, ""), "repo": (repo[1:], "proyecto"), "venv": (venv[1:], "venv"),
+                         "programa": (programa[1:], "programa")}
+                for nombre, (mover, esperado) in casos.items():
+                    m = motivo_carpeta_delicada(str(base), todos, mover)
+                    if (esperado not in m) if esperado else m:
+                        fallos.append(f"{nombre}: {m!r}")
+                if ES_WINDOWS:
+                    for ruta in (os.environ["SystemRoot"], os.path.join(os.environ["ProgramFiles"], "X"),
+                                 os.path.splitdrive(os.environ["SystemRoot"])[0] + "\\"):
+                        if not motivo_carpeta_delicada(ruta):
+                            fallos.append(f"sin aviso: {ruta}")
+            finally:
+                for v, x in guardado.items():
+                    os.environ.pop(v, None) if x is None else os.environ.__setitem__(v, x)
+            if not espacio_libre(tmp / "no" / "existe"):
+                fallos.append("espacio libre desconocido")
+            p = pag["Copiar"]
+            p.destino.establecer(str(tmp))
+            p._borra = None
+            libre = espacio_libre(tmp) or 0
+            t = {"bytes": libre * 2, "bytes_extra": libre * 2}
+            if p._hay_espacio(t) or not p._hay_espacio({"bytes": 10, "bytes_extra": 0}):
+                fallos.append("espacio en Copiar")
+            p._borra = "/MIR"
+            if not p._hay_espacio(t):
+                fallos.append("/MIR no cuenta lo que borra")
+            p._borra = None
+            # Reemplazar, otro nombre o cancelar (el clic se simula)
+            viejo = tmp / "ya existe.txt"
+            viejo.write_text("viejo\n", encoding="utf-8")
+            original, clic = QMessageBox.exec, {"texto": ""}
+
+            def pulsar(caja):
+                next(b for b in caja.buttons() if b.text().startswith(clic["texto"])).click()
+                return 0
+            QMessageBox.exec = pulsar
+            p.sin_dialogos = False
+            try:
+                for texto, esperado in (("Reemplazar", [viejo]), ("Guardar con otro", [viejo.with_name("ya existe_1.txt")]),
+                                        ("Cancelar", None)):
+                    clic["texto"] = texto
+                    r = p.rutas_sin_pisar([viejo])
+                    if r != esperado:
+                        fallos.append(f"{texto}: {r}")
+            finally:
+                QMessageBox.exec = original
+                p.sin_dialogos = True
+            if not mismo_contenido(viejo, "viejo\r\n") or mismo_contenido(viejo, "nuevo"):
+                fallos.append("mismo_contenido")
+            registrar("protecciones", not fallos, fallos=fallos)
+        probar("protecciones", protecciones)
+
+        # 3d. Una sola copia abierta y la PC despierta mientras hay algo en curso
+        def instancia_y_suspension():
+            fallos = []
+            una, otra = InstanciaUnica(tmp / "datos_x"), InstanciaUnica(tmp / "datos_x")
+            avisos = []
+            if not una.tomar() or otra.tomar():
+                fallos.append("deja abrir dos")
+            una.escuchar(lambda: avisos.append(1), ventana)
+            respuesta = []
+            hilo = threading.Thread(target=lambda: respuesta.append(otra.avisar_a_la_otra(8)), daemon=True)
+            hilo.start()
+            limite = time.monotonic() + 10
+            while hilo.is_alive() and time.monotonic() < limite:
+                app.processEvents()
+                time.sleep(0.005)
+            if respuesta != [True] or avisos != [1]:
+                fallos.append(f"aviso a la otra copia: {respuesta} {avisos}")
+            aparte = InstanciaUnica(tmp / "datos_y")
+            if not aparte.tomar():
+                fallos.append("otra carpeta de datos no deja abrir")
+            aparte.soltar()
+            una.soltar()
+            if not otra.tomar():
+                fallos.append("al cerrarse la primera, no deja abrir")
+            otra.soltar()
+            p = pag["Copiar"]
+            fase = p._fase
+            p._fase = "copia"
+            ventana._cuidar_suspension()
+            durante = mantener_despierta(True) & 1
+            p._fase = fase
+            ventana._cuidar_suspension()
+            despues = mantener_despierta(False) & 1
+            if not durante or despues:
+                fallos.append(f"suspensión: durante {durante}, después {despues}")
+            registrar("instancia_y_suspension", not fallos, fallos=fallos)
+        if ES_WINDOWS:
+            probar("instancia_y_suspension", instancia_y_suspension)
 
         # 4 y 5. Info entorno y Licencias con el Python global (si hay uno)
         try:
@@ -11122,6 +13287,17 @@ def autoprueba(app: QApplication, ventana: VentanaPrincipal) -> int:
                       and salto_de_version("1.2.0", "2.0.1")[0] == "Mayor +1",
                       filas=len(filas))
         probar("actualizaciones_lectura", lectura_winget)
+
+        def textos_cortos():
+            mensajes = [x for _, x in CODIGOS_WINGET.values()] + [MOTIVO_CONDA, MOTIVO_EDGE] + [
+                "Actualizado correctamente.", "En cola · verificado y descargado", "Preparando: descargando 45 %",
+                f"Omitido: {MOTIVO_CONDA}", "Omitido: estaba en uso por code.exe.", describir_codigo_winget(0x123)[1],
+                f"Omitido: {motivo_no_aplicable('msix', 'exe', 'x', True)}"]
+            mensajes += [f"No pasó la verificación: {x}" for x in mensajes] + [f"No se pudo descargar: {x}" for x in mensajes]
+            largos = sorted({texto_corto(m) for m in mensajes if len(texto_corto(m)) > LARGO_TEXTO_CORTO})
+            sin_regla = [m for _, m in CODIGOS_WINGET.values() if not any(x.search(m) for x, _ in TEXTOS_CORTOS)]
+            registrar("textos_cortos", not largos and not sin_regla, largos=largos, sin_regla=sin_regla)
+        probar("textos_cortos", textos_cortos)
 
         # 6b. Diagnósticos de Actualizaciones, sin red: tipo de instalador, inspección HTTPS, firma de lo que
         # va dentro de un zip, reporte «a medias» y Windows Installer
@@ -11326,6 +13502,128 @@ def autoprueba(app: QApplication, ventana: VentanaPrincipal) -> int:
         if ES_WINDOWS:
             probar("actualizaciones_servicios", servicios_programa)
 
+        # 6c-ter. Avisos (sonido) y los casos que winget no resuelve solo: Edge a mano, MSI «solo para mi usuario»,
+        # portable con permisos de administrador y enlace fijo con otro SHA256. No instala nada.
+        def avisos_y_fallos():
+            pa = pag["Actualizaciones"]
+            fallos = []
+            for nombre in SONIDOS:
+                datos = sonido_wav(nombre)
+                duracion = (len(datos) - 44) / 2 / 22050
+                if datos[:4] != b"RIFF" or datos[8:12] != b"WAVE" or not 0.3 < duracion < 1.5 or not any(datos[44:]):
+                    fallos.append(f"sonido {nombre}: {len(datos)} bytes, {duracion:.2f} s")
+            if ES_WINDOWS:
+                import winsound             # que el .exe compilado lo lleve (aquí no suena nada)
+                if not hasattr(winsound, "SND_MEMORY"):
+                    fallos.append("winsound")
+            if DEFAULT_ACTUALIZAR["avisar_sonido"] is not True or "avisar_sonido" not in pa.opciones():
+                fallos.append("opción del sonido")
+            # La tabla con un Edge que winget no puede actualizar: se ve, pero no se puede marcar
+            antes = (pa._paquetes, pa._seleccion, pa._analizado)
+            fila = {"origen": "winget", "instalada": "1.0", "disponible": "2.0", "desconocida": False,
+                    "id_cortado": False, "explicito": False}
+            oficial = {"origenes": {"winget": {"oficial": True}}}
+            global motivo_a_mano
+            original = motivo_a_mano
+            try:
+                motivo_a_mano = lambda id_: MOTIVO_EDGE if id_ == "Microsoft.Edge" else None
+                pa._analizado = False
+                pa._cargar_paquetes([dict(fila, nombre="Microsoft Edge", id="Microsoft.Edge"),
+                                     dict(fila, nombre="Otro", id="Prueba.Otro")], "", oficial)
+                pa._marcar("todas")
+                marcados = [pa._paquetes[c]["id"] for c in pa._claves_marcadas()]
+                r_edge, r_otro = pa._fila_de("microsoft.edge|1.0"), pa._fila_de("prueba.otro|1.0")
+                con_boton = [r for r in range(pa.tabla.rowCount()) if pa.tabla.cellWidget(r, COL_ESTADO) is not None]
+                if marcados != ["Prueba.Otro"] or r_edge < 0 or con_boton != [r_edge] or r_otro < 0:
+                    fallos.append(f"Edge a mano: marcados {marcados}, botón en {con_boton}, fila {r_edge}")
+                # Edge con su actualizador, simulado: (lo que responde, versión después, tipo, ¿vuelve el botón?)
+                global script_edge, version_edge
+                reales, clave = (script_edge, version_edge), "microsoft.edge|1.0"
+                try:
+                    for estado, codigo, despues, tipo, texto in (
+                            (EDGE_INSTALADO, "0x00000000", "2.0", "ok", "Actualizado a 2.0"),
+                            (EDGE_INSTALADO, "0x00000000", "1.0", "aviso", "no cambió"),
+                            (EDGE_AL_DIA, "0x00000000", "1.0", "ok", "al día (1.0)"),
+                            (-1, "0x80070005", "1.0", "error", "administrador"),
+                            (EDGE_ERROR, "0x80072EE7", "1.0", "error", "0x80072EE7")):
+                        script_edge = lambda e=estado, c=codigo: (
+                            "'█ 512 KB / 1024 KB'; 'Iniciando la instalación de Edge…'; '" + MARCA_JSON
+                            + f"{{\"Estado\":{e},\"Codigo\":\"{c}\",\"Mensaje\":\"\"}}'")
+                        versiones = iter(("1.0", despues))
+                        version_edge = lambda v=versiones: next(v)
+                        pa._paquetes[clave]["resultado"] = None
+                        pa._refrescar_fila(pa._paquetes[clave])
+                        pa._actualizar_edge(clave)
+                        esperar(pa, 40)
+                        con_boton = pa.tabla.cellWidget(pa._fila_de(clave), COL_ESTADO) is not None
+                        r_tipo, r_texto = pa._res_edge or ("nada", "")
+                        if r_tipo != tipo or texto not in r_texto or con_boton != (tipo == "error"):
+                            fallos.append(f"Edge {estado} {codigo}: {r_tipo} «{r_texto}», botón {con_boton}")
+                finally:
+                    script_edge, version_edge = reales
+                global ruta_edge, abrir_edge, ventana_al_frente, pulsar_teclas, modificador_pulsado, \
+                    ventanas_en_blanco, traer_al_frente
+                reales = (ruta_edge, abrir_edge, ventana_al_frente, pulsar_teclas, modificador_pulsado,
+                          ventanas_en_blanco, traer_al_frente)
+                nuestra, otra, abierta = (2, "msedge.exe", "about:blank - Edge"), (3, "word.exe", "Carta"), \
+                    (2, "msedge.exe", "Configuración - Edge")
+                try:
+                    ruta_edge, abrir_edge, modificador_pulsado = lambda: "msedge.exe", lambda *a: True, lambda: False
+                    traer_al_frente = lambda v: None
+                    for nombre, blancas, ventanas, esperado, teclas in (
+                            ("bien", [{4}, {4, 2}], [nuestra] * 4 + [abierta], "ok", 3),
+                            ("otro programa al frente", [set(), {2}], [otra], "sin_foco", 0),
+                            ("solo tu ventana en blanco", [{4}], [(4, "msedge.exe", "about:blank - Edge")], "sin_foco", 0),
+                            ("cambio de ventana a la mitad", [set(), {2}], [nuestra, nuestra, otra], "sin_foco", 1)):
+                        cola, vistas, pulsadas = list(ventanas), list(blancas), []
+                        ventana_al_frente = lambda q=cola: q.pop(0) if len(q) > 1 else q[0]
+                        ventanas_en_blanco = lambda exe, q=vistas: set(q.pop(0) if len(q) > 1 else q[0])
+                        pulsar_teclas = lambda *x, p=pulsadas: p.append(x) or True
+                        r = abrir_pagina_en_edge(segundos=1)
+                        if r != esperado or len(pulsadas) != teclas:
+                            fallos.append(f"pegar en Edge, {nombre}: {r}, teclas {pulsadas}")
+                finally:
+                    (ruta_edge, abrir_edge, ventana_al_frente, pulsar_teclas, modificador_pulsado,
+                     ventanas_en_blanco, traer_al_frente) = reales
+            finally:
+                motivo_a_mano = original
+                pa._paquetes, pa._seleccion, pa._analizado = antes
+                pa._llenar_tablas()
+            # El MSI nuevo iba «solo para mi usuario» y el instalado está para todos
+            registro = tmp / "msi por usuario.log"
+            registro.write_text("Action ended: LaunchConditions. Return value 3.\r\nProperty(S): MSIINSTALLPERUSER = 1\r\n",
+                                encoding="utf-16", newline="")
+            salida = [f"El registro del instalador está disponible en: {registro}"]
+            p = {"id": "Prueba.Msi", "disponible": "2.0", "instalado": {"ambito": "machine"}}
+            casos = ((0x8A150049, "machine", "wix", True), (0x8A150049, "user", "wix", False),
+                     (0x8A150049, "machine", "inno", False), (0, "machine", "wix", False))
+            for codigo, ambito, tipo, esperado in casos:
+                p["instalado"]["ambito"] = ambito
+                if msi_se_nego_por_usuario(ResultadoProceso(codigo, salida, None, True, False, False), p,
+                                           {"tipo_instalador": tipo}) != esperado:
+                    fallos.append(f"MSI por usuario: {codigo_hex(codigo)} {ambito} {tipo}")
+            orden = orden_sin_admin(r"C:\a b\winget.exe", ["upgrade", "--version", "1&calc"], Path(r"C:\t"))
+            if '"1&calc"' not in orden or not orden.startswith("@echo off\r\n"):
+                fallos.append(f"orden sin administrador: {orden}")
+            try:
+                orden_sin_admin("winget.exe", ['mal"o'], Path(r"C:\t"))
+                fallos.append("comillas aceptadas")
+            except ValueError:
+                pass
+            if ES_WINDOWS:                  # con la app como administrador, el Explorador tiene que poder leerla
+                compartida = carpeta_para_explorador()
+                r = subprocess.run([str(_SISTEMA / "icacls.exe"), str(compartida)], stdin=subprocess.DEVNULL,
+                                   capture_output=True, creationflags=FLAGS_SIN_VENTANA, timeout=20)
+                if b"(I)" not in r.stdout:
+                    fallos.append(f"la carpeta para el Explorador no hereda permisos: {r.stdout!r}")
+                compartida.rmdir()
+            if "gusetup.exe" not in explicar_enlace_fijo("https://download.glarysoft.com/gusetup.exe", "6.50.0.54") \
+                    or explicar_enlace_fijo("https://x.com/v9.1/ffmpeg-9.1.zip", "9.1") \
+                    or explicar_enlace_fijo("https://x.com/app650.exe", "6.50.0.54"):
+                fallos.append("enlace fijo")
+            registrar("actualizaciones_avisos", not fallos, fallos=fallos, edge_por_exe=edge_instalado_por_exe())
+        probar("actualizaciones_avisos", avisos_y_fallos)
+
         # 6d. Preparación en paralelo: el segundo carril (hilo, pausa y PowerShell) y dejar una descarga
         # donde winget la reutiliza (una carpeta propia en %TEMP%\WinGet, que se borra al final)
         def preparacion_paralela():
@@ -11449,6 +13747,43 @@ def autoprueba(app: QApplication, ventana: VentanaPrincipal) -> int:
             registrar("actualizar_app", not fallos, fallos=fallos)
         probar("actualizar_app", actualizar_app)
 
+        def apagar_al_terminar():
+            pa, fallos = pag["Actualizaciones"], []
+            if apagar_equipo() is None:
+                fallos.append("la autoprueba no debe apagar nada")
+            for accion, esperado in ((lambda d: d.btn_no.click(), 0), (lambda d: d.reject(), 0),
+                                     (lambda d: [d._pasar() for _ in range(3)], 1), (lambda d: d.btn_ya.click(), 1)):
+                d = DialogoApagar(pa, "1 actualizados", segundos=3)
+                if "3 s" not in d.titulo.text() or not d.btn_no.isDefault() or d.btn_ya.autoDefault():
+                    fallos.append("cuenta o botón por defecto")
+                accion(d)
+                if d.result() != esperado or d.reloj.isActive():
+                    fallos.append(f"resultado {d.result()} en vez de {esperado}")
+                d.deleteLater()
+            d = DialogoProgramaAbierto(pa, "X", "C:\\X", [], [], False)
+            contestar_solo(d, d.btn_omitir, segundos=1)
+            limite = time.monotonic() + 5
+            while d.btn_omitir.text() != "Saltar este programa (0)" and time.monotonic() < limite:
+                app.processEvents()
+                time.sleep(0.02)
+            if d.respuesta != "omitir" or d.result() != QDialog.DialogCode.Accepted:
+                fallos.append("la pregunta no se contestó sola")
+            d.deleteLater()
+            if pa.chk_apagar.isChecked() or "apagar" in " ".join(DEFAULT_ACTUALIZAR):
+                fallos.append("debe venir apagada y no guardarse")
+            antes = pa._reporte
+            pa._reporte = {"inicio": "a", "fin": "b", "orden": ["x"], "filas": {"x": {
+                "nombre": "X", "id": "E.X", "origen": "winget", "antes": "1", "objetivo": "2", "despues": "2",
+                "tipo": "ok", "texto": "Actualizado", "codigo": 0, "hash": True, "verificacion": ""}}}
+            pa._dejar_reporte_pendiente()
+            guardado, pa._reporte = pa._reporte, None
+            pa._leer_reporte_pendiente()
+            if pa._reporte != guardado or ARCHIVO_REPORTE_PENDIENTE.exists():
+                fallos.append("reporte de antes de apagar")
+            pa._reporte = antes
+            registrar("apagar_al_terminar", not fallos, fallos=fallos)
+        probar("apagar_al_terminar", apagar_al_terminar)
+
         # 7. Actualizaciones con el winget real: solo lectura (seguridad y lista), sin instalar nada
         def analisis_winget():
             p = pag["Actualizaciones"]
@@ -11475,7 +13810,7 @@ def autoprueba(app: QApplication, ventana: VentanaPrincipal) -> int:
         "version": APP_VERSION,
         "ejecucion": forma_de_ejecucion(),
         "python": sys.version.split()[0],
-        "qt": QT_VERSION_STR,
+        "qt": qVersion(),
         "rutas": {"app": str(carpeta_app()), "recursos": str(carpeta_recursos()), "datos": str(CARPETA_DATOS)},
         "pruebas": pruebas,
     }
@@ -11514,7 +13849,7 @@ def activar_registro_de_fallos():
     algo (la app falló y la volviste a abrir), queda en fallo_grave_anterior.log.
     """
     import faulthandler
-    from PyQt6.QtCore import QtMsgType, qInstallMessageHandler
+    from PySide6.QtCore import QtMsgType, qInstallMessageHandler
     try:
         CARPETA_DATOS.mkdir(parents=True, exist_ok=True)
         ruta = CARPETA_DATOS / "fallo_grave.log"
@@ -11549,7 +13884,7 @@ def activar_registro_de_fallos():
 
 def instalar_manejador_de_errores(ventana=None, mostrar: bool = True):
     """
-    PyQt6 cierra la app de golpe si un botón o señal lanza una excepción no controlada.
+    Si un botón o una señal lanza una excepción no controlada, compilada sin consola no se vería nada.
     Así se registra en fallo_grave.log, se avisa con un mensaje y la app sigue abierta.
     """
     import traceback
@@ -11594,7 +13929,7 @@ def acortar_rutas_de_plugins():
     """
     if not ES_WINDOWS:
         return
-    from PyQt6.QtCore import QCoreApplication, QLibraryInfo
+    from PySide6.QtCore import QCoreApplication, QLibraryInfo
     plugins = QLibraryInfo.path(QLibraryInfo.LibraryPath.PluginsPath)
     if len(plugins) + len("\\imageformats\\qwebp.dll") < 250:
         return
@@ -11603,7 +13938,23 @@ def acortar_rutas_de_plugins():
         QCoreApplication.setLibraryPaths([corta] + QCoreApplication.libraryPaths())
 
 
+def avisar_app_trabada():
+    """Ya hay una copia abierta pero no contesta. Sin Qt: esta copia todavía no crea nada."""
+    import ctypes
+    ctypes.WinDLL("user32").MessageBoxW(
+        None, f"{APP_NOMBRE} ya está abierta, pero no responde.\n\nEspera un momento o ciérrala desde el "
+              "Administrador de tareas (Ctrl+Mayús+Esc) y vuelve a abrirla.", APP_NOMBRE, 0x30)
+
+
 def main():
+    instancia = InstanciaUnica(CARPETA_DATOS)
+    if "--autoprueba" not in sys.argv:
+        # Al reabrirse como administrador o tras actualizarse, la copia anterior todavía se está cerrando
+        se_reabre = ARG_REABIERTO in sys.argv or any(a.startswith(ARG_ACTUALIZACION) for a in sys.argv)
+        if not instancia.tomar(20 if se_reabre else 0):
+            if not instancia.avisar_a_la_otra():
+                avisar_app_trabada()
+            return
     # Antes de abrir fallo_grave.log y la configuración: si no, quedarían abiertos en la carpeta vieja
     mudanza = mover_datos_a_carpeta_nueva()
     migrar_datos_viejos()
@@ -11637,6 +13988,7 @@ def main():
     if autoprueba_activa:
         sys.exit(autoprueba(app, ventana))
     ventana.show()
+    instancia.escuchar(ventana.mostrarse, ventana)
     if ARG_REABIERTO in sys.argv:
         ventana.tras_reabrir()
     actualizacion = resultado_de_actualizacion(sys.argv)

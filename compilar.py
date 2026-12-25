@@ -52,11 +52,16 @@ ONEFILE = "--onefile" in sys.argv
 CONSOLA = "--consola" in sys.argv
 
 # Módulos que la app no usa (menos tamaño y menos tiempo de análisis)
-EXCLUIR = ["tkinter", "numpy", "PIL", "PyQt5", "PySide2", "PySide6"]
+EXCLUIR = ["tkinter", "numpy", "PIL", "PyQt5", "PyQt6", "PySide2"]
 # Archivos grandes de Qt que no hacen falta (la interfaz no usa OpenGL)
 SOBRANTES = ["opengl32sw.dll"]
 # Paquetes de Python que van dentro del .exe (lo demás es la biblioteca estándar de Python)
-PAQUETES_INCLUIDOS = ["PyQt6", "PyQt6-Qt6", "PyQt6-sip"]
+PAQUETES_INCLUIDOS = ["PySide6-Essentials", "shiboken6"]
+# PySide6 se usa bajo la LGPL v3, pero su paquete solo trae el aviso de la licencia comercial de Qt: en los
+# avisos de terceros va el texto de la LGPL (el de la GPL v3, que la LGPL completa, va en LICENSE)
+LICENCIA_LGPL = RECURSOS / "LICENCIA_LGPL-3.0.txt"
+CODIGO_PYSIDE = "https://download.qt.io/official_releases/QtForPython/pyside6/"
+CODIGO_QT = "https://download.qt.io/official_releases/qt/"
 
 
 def datos_app() -> dict:
@@ -131,8 +136,8 @@ def tamano_mb(ruta: Path) -> float:
 def escribir_avisos_de_terceros() -> Path:
     """
     THIRD_PARTY_NOTICES.txt: el encabezado de la app y, debajo, el mismo documento que genera la
-    pestaña «Licencias» con todos los paquetes del venv de compilación (build_env). Usa el mismo
-    lector de licencias que la app, ejecutado con el Python del venv.
+    pestaña «Licencias» con todos los paquetes del venv de compilación (build_env) y Python. Usa el
+    mismo lector de licencias que la app, ejecutado con el Python del venv.
     """
     TRABAJO.mkdir(parents=True, exist_ok=True)
     lector, datos = TRABAJO / "leer_licencias.py", TRABAJO / "licencias_venv.json"
@@ -141,7 +146,7 @@ def escribir_avisos_de_terceros() -> Path:
     if r.returncode != 0 or not datos.exists():
         sys.exit(f"No se pudieron leer las licencias del venv:\n{r.stderr}")
 
-    def normalizar(nombre: str) -> str:          # PEP 503: PyQt6_sip == pyqt6-sip
+    def normalizar(nombre: str) -> str:          # PEP 503: PySide6_Essentials == pyside6-essentials
         return re.sub(r"[-_.]+", "-", nombre).lower()
 
     paquetes = json.loads(datos.read_text(encoding="utf-8"))["paquetes"]
@@ -149,6 +154,29 @@ def escribir_avisos_de_terceros() -> Path:
     for nombre in PAQUETES_INCLUIDOS:
         if normalizar(nombre) not in instalados:
             sys.exit(f"Falta {nombre} en el venv: ejecuta build_env.bat")
+    if "pyqt6" in instalados:
+        sys.exit("El venv todavía tiene PyQt6, que la app ya no usa: ejecuta build_env.bat")
+    lgpl = LICENCIA_LGPL.read_text(encoding="utf-8").strip()
+    incluidos = {normalizar(n) for n in PAQUETES_INCLUIDOS}
+    for p in paquetes:
+        if normalizar(p["nombre"]) in incluidos:
+            p.update(tipo="LGPL-3.0-only", texto="Copyright (C) The Qt Company Ltd. y otros colaboradores.\n"
+                     f"Se distribuye sin modificar. Código fuente: {CODIGO_PYSIDE}\n\n{lgpl}")
+            version_qt = p["version"]           # cada PySide6 trae el Qt de su misma versión
+    paquetes.append({"nombre": "Qt", "version": version_qt, "tipo": "LGPL-3.0-only",
+                     "texto": "Copyright (C) The Qt Company Ltd. y otros colaboradores.\n"
+                              f"Se distribuye sin modificar. Código fuente: {CODIGO_QT}\n"
+                              "Qt lleva dentro otras bibliotecas libres (FreeType, HarfBuzz, PCRE2, libpng, libjpeg-turbo, "
+                              "zlib...),\ncada una con su propia licencia y sus avisos: "
+                              f"https://doc.qt.io/qt-6/licenses-used-in-qt.html\n\n{lgpl}"})
+    # Python también va dentro del .exe, pero no es un paquete del venv. Su LICENSE.txt trae además las
+    # licencias de lo que lleva dentro (OpenSSL, libffi, bzip2...) y las condiciones de las DLL de Microsoft
+    licencia_python = Path(sys.base_prefix) / "LICENSE.txt"
+    if licencia_python.is_file():
+        paquetes.append({"nombre": "Python", "version": ".".join(map(str, sys.version_info[:3])), "tipo": "PSF-2.0",
+                         "texto": licencia_python.read_text(encoding="utf-8", errors="replace").strip()})
+    else:
+        print(f"Aviso: no está {licencia_python}: THIRD_PARTY_NOTICES.txt queda sin la licencia de Python.")
     filas = sorted(((p["nombre"], p["version"], p["tipo"], p["texto"]) for p in paquetes),
                    key=lambda x: x[0].lower())
 
@@ -162,8 +190,9 @@ def escribir_avisos_de_terceros() -> Path:
               f"{APP['APP_NOMBRE']} {APP['APP_VERSION']} · {COPYRIGHT}",
               f"Código fuente: {APP['APP_REPO']}", "",
               "Este programa incluye los componentes de terceros de abajo, cada uno con su licencia.",
-              "Qt se distribuye bajo la LGPL v3: sus bibliotecas van como archivos DLL separados (Qt6*.dll)",
-              "que se pueden reemplazar por otra versión compatible; su código fuente está en https://download.qt.io/.",
+              "PySide6 y Qt se usan bajo la GNU LGPL v3 y van sin modificar, en archivos separados (carpetas PySide6 y",
+              "shiboken6) que se pueden reemplazar por otra versión compatible. En la versión de un solo .exe van dentro",
+              "de él: para cambiarlos, se vuelve a compilar con el código fuente de la app, que es público.",
               "Robocopy, PowerShell y winget son programas de Windows que la app solo ejecuta: no van incluidos.",
               ""]
     # Desde aquí, exactamente el documento de la pestaña «Licencias»
@@ -176,13 +205,13 @@ def escribir_avisos_de_terceros() -> Path:
         partes += [f"--- {nombre} ({version}) ---", f"License Type: {tipo}", "", texto, "", "-" * ancho, ""]
     with open(AVISOS, "w", encoding="utf-8", newline="\r\n") as fh:
         fh.write("\n".join(partes).rstrip() + "\n")
-    print(f"Avisos de terceros: {len(filas)} paquetes del venv ({AVISOS.stat().st_size // 1024} KB)")
+    print(f"Avisos de terceros: {len(filas)} componentes, Python incluido ({AVISOS.stat().st_size // 1024} KB)")
     return AVISOS
 
 
 def copiar_documentos_legales(carpeta: Path):
-    """LICENSE, THIRD_PARTY_NOTICES.txt y el aviso del logo y avatar junto al .exe, a la vista de quien lo reciba."""
-    for archivo in (LICENCIA, AVISOS, LICENCIA_IMAGENES):
+    """Las licencias (GPL y LGPL), THIRD_PARTY_NOTICES.txt y el aviso del logo y avatar, a la vista junto al .exe."""
+    for archivo in (LICENCIA, LICENCIA_LGPL, AVISOS, LICENCIA_IMAGENES):
         if archivo.exists():
             shutil.copy2(archivo, carpeta / archivo.name)
 
@@ -322,6 +351,7 @@ def autoprueba(exe: Path, intento: int = 1) -> bool:
         informe = datos / "autoprueba.json"
         if not informe.exists():
             print(f"Autoprueba: FALLÓ, el .exe no dejó informe (código {codigo}).")
+            print("Si el antivirus mostró un aviso, lo más probable es que lo cerrara él: vuelve a compilar.")
             return False
         d = json.loads(informe.read_text(encoding="utf-8"))
         for nombre, r in d["pruebas"].items():
@@ -352,6 +382,8 @@ def main():
     print(f"{APP['APP_NOMBRE']} {APP['APP_VERSION']}")
     if not LICENCIA.exists():
         sys.exit("Falta el archivo LICENSE en la raíz del proyecto.")
+    if not LICENCIA_LGPL.exists():
+        sys.exit(f"Falta recursos\\{LICENCIA_LGPL.name}: sin él no se puede distribuir PySide6 ni Qt.")
     preparar_icono()
     escribir_avisos_de_terceros()
     exe = compilar_pyinstaller()

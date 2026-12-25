@@ -4,7 +4,7 @@ setlocal
 :: Para opciones extra (--consola, --sin-prueba) usa compilar.py directamente.
 cd /d "%~dp0"
 if not exist "build_env\Scripts\python.exe" goto sin_entorno
-"build_env\Scripts\python.exe" -c "import PyInstaller, PyQt6" >nul 2>nul
+"build_env\Scripts\python.exe" -c "import PyInstaller, PySide6" >nul 2>nul
 if not errorlevel 1 goto menu
 echo build_env esta roto o le falta PyInstaller. Ejecuta build_env.bat y vuelve a intentarlo.
 pause

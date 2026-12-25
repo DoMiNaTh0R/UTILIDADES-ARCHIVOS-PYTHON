@@ -12,6 +12,7 @@
 !/INSTALL.md
 !/LICENSE
 !/recursos/
+!/capturas/
 
 # Por si alguna vez se agrega algo a mano: nunca certificados de firma
 *.pfx
